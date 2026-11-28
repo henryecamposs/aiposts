@@ -1,0 +1,19 @@
+# Dependencias y builds
+node_modules/
+dist/
+build/
+.vite/
+
+# Entornos y secretos (NUNCA subir a Git)
+.env
+.env.local
+.env.*.local
+apps/web/.env
+apps/server/.env
+.baileys_auth/
+.baileys_sessions/
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db

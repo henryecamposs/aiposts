@@ -1,0 +1,16 @@
+{
+  "name": "aiposts-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@aiposts/web",
+    "build": "npm run build --workspace=@aiposts/web",
+    "typecheck": "npm run typecheck --workspace=@aiposts/core && npm run typecheck --workspace=@aiposts/web",
+    "lint": "npx oxlint packages/core/src apps/web/src",
+    "test": "npm run test --workspace=@aiposts/core"
+  }
+}

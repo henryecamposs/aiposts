@@ -1,0 +1,49 @@
+{
+  "projectName": "AIPOS",
+  "lastAnalyzedAt": "2026-10-31T07:53:12.089Z",
+  "thresholdPercentage": 70,
+  "codeOrganization": {
+    "framework": "Next.js 15 / React 19",
+    "architecturePattern": "4-Layer Architecture (Types -> Services -> Hooks/Queries -> Components)",
+    "sharedComponentsRoot": "src/components/dashboard/shared"
+  },
+  "canonicalComponents": {
+    "editDialog": "src/components/dashboard/shared/EditDialog.tsx",
+    "editDialogFooter": "src/components/dashboard/shared/EditDialogFooter.tsx",
+    "formEditDialog": "src/components/dashboard/shared/FormEditDialog.tsx",
+    "formTabsContainer": "src/components/dashboard/shared/FormTabsContainer.tsx",
+    "masterDetailLayout": "src/components/dashboard/shared/MasterDetailLayout.tsx",
+    "masterDetailItemCard": "src/components/dashboard/shared/MasterDetailItemCard.tsx",
+    "standardMessageDialog": "src/components/dashboard/shared/StandardMessageDialog.tsx",
+    "dataTable": "src/components/ui/data-table.tsx"
+  },
+  "goldenReferenceImplementations": {
+    "numberedSectionsForm": "src/components/dashboard/inventory/AddTransferForm.tsx",
+    "tabsForm": "src/components/dashboard/customers/AddCustomerForm.tsx",
+    "masterDetailSmallTable": "src/components/dashboard/config/currency/ManageCurrencies.tsx",
+    "inlineErrorValidationModal": "src/components/dashboard/config/users/UserConfigDialog.tsx",
+    "dataTableWith3DotsActions": [
+      "src/components/dashboard/config/users/UserList.tsx",
+      "src/components/dashboard/config/devices/InstalledDevicesList.tsx",
+      "src/components/dashboard/inventory/WarehouseTransfers.tsx"
+    ]
+  },
+  "metrics": {
+    "totalComponentsScanned": 551,
+    "lists": {
+      "totalAnalyzed": 158,
+      "withDataTableCount": 84,
+      "withPaginationPct": 58,
+      "withFilterBarPct": 68,
+      "withActionsDropdownPct": 30
+    },
+    "modalsAndForms": {
+      "totalAnalyzed": 229,
+      "withEditDialogCount": 50,
+      "withNumberedSectionsCount": 70,
+      "withMasterDetailCount": 13,
+      "withTabsCount": 32,
+      "withRhfZodPct": 25
+    }
+  }
+}

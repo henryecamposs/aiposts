@@ -1,0 +1,151 @@
+/* Fecha y hora: 2026-11-28 08:42:00-04:00 */
+/* Design System Oficial AIPosts — Dual Theme (Light Smoke + Dark Smoke) con Tokens Semánticos Tailwind v4 */
+@import "tailwindcss";
+
+@theme {
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+}
+
+:root,
+[data-theme="light-smoke"] {
+  --background: #F2F3F7;
+  --foreground: #0F172A;
+  --card: #FFFFFF;
+  --card-foreground: #0F172A;
+  --muted: #E8EAF0;
+  --muted-foreground: #525C70;
+  --primary: #7C3AED;
+  --primary-hover: #6D28D9;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EDE9FE;
+  --secondary-foreground: #4C1D95;
+  --accent: #A3E635;
+  --accent-hover: #93D626;
+  --accent-text: #72B30E;
+  --accent-foreground: #0F172A;
+  --border: #E2E5EE;
+  --destructive: #E11D48;
+  --shadow-card: 0 4px 20px -4px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --shadow-card-hover: 0 12px 28px -8px rgba(124, 58, 237, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
+  color-scheme: light;
+}
+
+[data-theme="dark-smoke"] {
+  --background: #14151C;
+  --foreground: #F8FAFC;
+  --card: #1D1F2A;
+  --card-foreground: #F8FAFC;
+  --muted: #262938;
+  --muted-foreground: #9CA3B8;
+  --primary: #A78BFA;
+  --primary-hover: #9270F8;
+  --primary-foreground: #14151C;
+  --secondary: #2A2145;
+  --secondary-foreground: #DDD6FE;
+  --accent: #B4F82A;
+  --accent-hover: #C2FA4D;
+  --accent-text: #B4F82A;
+  --accent-foreground: #0F172A;
+  --border: #2D3142;
+  --destructive: #FB7185;
+  --shadow-card: 0 8px 24px -6px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 14px 32px -8px rgba(167, 139, 250, 0.22);
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.aiposts-card {
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.aiposts-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+.canvas-dot-grid {
+  background-color: var(--background);
+  background-image: radial-gradient(color-mix(in srgb, var(--muted-foreground) 25%, transparent) 1.2px, transparent 1.2px);
+  background-size: 20px 20px;
+}
+
+@keyframes drawer-slide-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-drawer-up {
+  animation: drawer-slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Scrollbar sutil */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}

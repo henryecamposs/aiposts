@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <!-- Fecha y hora: 2026-11-28 09:30:00-04:00 -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AIPosts — Dossier Ejecutivo y Presentación Comercial para Socios</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    /* Reset & CSS Base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --color-smoke-bg: #F3F4F8;
+      --color-white: #FFFFFF;
+      --color-card-border: rgba(124, 58, 237, 0.14);
+      --color-text-main: #0F0E17;
+      --color-text-muted: #565568;
+      --color-text-light: #8E8D9F;
+      --color-purple: #7C3AED;
+      --color-purple-dark: #5B21B6;
+      --color-purple-soft: #EDE9FE;
+      --color-purple-light: #DDD6FE;
+      --color-lime: #84CC16;
+      --color-lime-bright: #A3E635;
+      --color-lime-soft: #ECFCCB;
+      --color-dark-surface: #0E0D15;
+      --color-dark-card: #171523;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #E2E4EC;
+      color: var(--color-text-main);
+      -webkit-font-smoothing: antialiased;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    /* Print & A4 Page Sizing */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    .page {
+      width: 210mm;
+      height: 297mm;
+      max-height: 297mm;
+      margin: 0 auto 12mm auto;
+      padding: 16mm 18mm 14mm 18mm;
+      background: var(--color-smoke-bg);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.12);
+      page-break-after: always;
+      break-after: page;
+    }
+
+    @media print {
+      body {
+        background: transparent;
+      }
+      .page {
+        margin: 0;
+        box-shadow: none;
+        width: 210mm;
+        height: 297mm;
+        max-height: 297mm;
+      }
+    }
+
+    /* Typography & Utilities */
+    h1, h2, h3, h4 {
+      font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+      color: var(--color-text-main);
+      letter-spacing: -0.03em;
+    }
+
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .badge-purple {
+      background: var(--color-purple-soft);
+      color: var(--color-purple);
+      border: 1px solid rgba(124, 58, 237, 0.2);
+    }
+
+    .badge-lime {
+      background: var(--color-lime-soft);
+      color: #3F6212;
+      border: 1px solid rgba(132, 204, 22, 0.3);
+    }
+
+    .badge-dark {
+      background: rgba(255, 255, 255, 0.1);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .card {
+      background: var(--color-white);
+      border: 1px solid var(--color-card-border);
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(124, 58, 237, 0.04);
+      padding: 16px;
+    }
+
+    .card-dark {
+      background: var(--color-dark-surface);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Header & Footer */
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+    }
+
+    .page-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px solid rgba(0, 0, 0, 0.07);
+      font-size: 10px;
+      color: var(--color-text-light);
+    }
+
+    .device-mockup-frame {
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(0,0,0,0.12);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+      background: #FFFFFF;
+    }
+
+    .device-mockup-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+      object-fit: cover;
+    }
+
+    /* Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    /* Accent Highlights */
+    .text-purple { color: var(--color-purple); }
+    .text-lime { color: #65A30D; }
+    .text-muted { color: var(--color-text-muted); }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 1: PORTADA & RESUMEN EJECUTIVO     -->
+  <!-- ========================================== -->
+  <section class="page" id="portada">
+    <!-- Header Portada -->
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <svg width="130" height="38" viewBox="0 0 340 100" fill="none">
+          <g transform="translate(4, 2) scale(0.96)">
+            <path d="M 50.00 12.16 Q 48.75 12.16 47.49 14.33 L 30.45 43.71 Q 28.54 47.00 31.82 48.91 L 47.75 58.19 Q 48.88 58.85 50.00 58.85 Z" fill="#7C3AED" />
+            <path d="M 50.00 12.16 Q 51.25 12.16 52.51 14.33 L 69.55 43.71 Q 71.46 47.00 68.18 48.91 L 52.25 58.19 Q 51.12 58.85 50.00 58.85 Z" fill="#A3E635" />
+            <path d="M 22.34 57.69 Q 24.25 54.40 27.53 56.31 L 41.92 64.69 Q 45.20 66.60 43.29 69.89 L 31.05 91.00 Q 29.15 94.29 25.86 92.37 L 12.00 84.30 Q 8.19 82.08 10.40 78.27 Z" fill="#C4B5FD" />
+            <path d="M 56.71 69.89 Q 54.80 66.60 58.08 64.69 L 72.47 56.31 Q 75.75 54.40 77.66 57.69 L 89.60 78.27 Q 91.81 82.08 88.00 84.30 L 74.14 92.37 Q 70.85 94.29 68.95 91.00 Z" fill="#A3E635" />
+          </g>
+          <text x="110" y="69" font-family="'Plus Jakarta Sans', sans-serif" font-size="56" font-weight="700" letter-spacing="-1.6">
+            <tspan fill="#7C3AED">AI</tspan><tspan fill="#84CC16">Posts</tspan>
+          </text>
+        </svg>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <span class="badge-pill badge-purple">Dossier de Oportunidad B2B</span>
+        <span class="badge-pill badge-lime">Socio Estratégico</span>
+      </div>
+    </header>
+
+    <!-- Main Content Portada -->
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px;">
+      <div>
+        <span class="badge-pill badge-purple" style="margin-bottom: 8px;">Ecosistema Integral de Automatización</span>
+        <h1 style="font-size: 32px; line-height: 1.15; font-weight: 800; color: #0E0D15;">
+          La Nueva Plataforma de <span class="text-purple">Mensajería Inteligente</span> y <span class="text-lime">Creación de Contenido</span> para Empresas
+        </h1>
+        <p style="font-size: 14px; line-height: 1.5; color: var(--color-text-muted); margin-top: 8px; max-width: 620px;">
+          Resuelve los dos mayores problemas de cualquier negocio moderno: responder al instante a prospectos en WhatsApp e Instagram sin perder ventas, y generar contenido visual continuo de alto impacto sin necesidad de un equipo de diseño.
+        </p>
+      </div>
+
+      <!-- 4 Métricas Clave de Negocio -->
+      <div class="grid-4">
+        <div class="card" style="padding: 12px; border-left: 4px solid var(--color-purple);">
+          <div style="font-size: 24px; font-weight: 800; color: var(--color-purple); font-family: 'Outfit';">67%</div>
+          <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">Ventas Perdidas</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.3;">Por responder después de 15 min en redes sociales.</div>
+        </div>
+
+        <div class="card" style="padding: 12px; border-left: 4px solid var(--color-lime);">
+          <div style="font-size: 24px; font-weight: 800; color: #65A30D; font-family: 'Outfit';">&lt; 3 Seg</div>
+          <div style="font-size: 11px; font-weight: 700; color: #14532D; margin-top: 2px;">Respuesta Inmediata</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.3;">Calificación y entrega de catálogo 24 horas al día.</div>
+        </div>
+
+        <div class="card" style="padding: 12px; border-left: 4px solid var(--color-purple);">
+          <div style="font-size: 24px; font-weight: 800; color: var(--color-purple); font-family: 'Outfit';">5X</div>
+          <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">Captación de Leads</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.3;">Convirtiendo comentarios de Reels y posts en ventas.</div>
+        </div>
+
+        <div class="card" style="padding: 12px; border-left: 4px solid #10B981;">
+          <div style="font-size: 24px; font-weight: 800; color: #059669; font-family: 'Outfit';">&gt; 82%</div>
+          <div style="font-size: 11px; font-weight: 700; color: #064E3B; margin-top: 2px;">Margen Recurrente</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.3;">Beneficio neto para el socio en cada suscripción.</div>
+        </div>
+      </div>
+
+      <!-- Imagen Central Hero (Showcase Responsive Web & Mobile) -->
+      <div class="device-mockup-frame" style="max-height: 105mm; position: relative;">
+        <img src="../prototypes/06_dark_smoke_auth_responsive_showcase.jpg" alt="AIPosts Responsive Showcase" style="width: 100%; height: 105mm; object-fit: cover; object-position: center;">
+        <div style="position: absolute; bottom: 8px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; background: rgba(15, 14, 23, 0.85); backdrop-filter: blur(6px); padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12);">
+          <div style="color: #FFFFFF; font-size: 11px; font-weight: 600;">
+            Plataforma Unificada: <span style="color: var(--color-lime-bright);">Web de Escritorio</span> + <span style="color: #DDD6FE;">Web Móvil Nativa (/m)</span>
+          </div>
+          <span class="badge-pill badge-lime" style="font-size: 9px; padding: 2px 8px;">100% Sincronizado</span>
+        </div>
+      </div>
+
+      <!-- Resumen de Alianza -->
+      <div class="card card-dark" style="padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 12px; font-weight: 700; color: var(--color-lime-bright);">MODELO DE ALIANZA COMERCIAL</div>
+          <div style="font-size: 11px; color: #C4B5FD;">Infraestructura tecnológica completa + Marca lista para distribución regional.</div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 14px; font-weight: 800; color: #FFFFFF;">Cobro Sugerido: $29 a $149 / mes</div>
+          <div style="font-size: 10px; color: #9CA3AF;">Por cada cliente registrado en la plataforma</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer Portada -->
+    <footer class="page-footer">
+      <span>AIPosts Enterprise Ecosystem • Confidencial para Socio Estratégico</span>
+      <span>Página 1 de 6</span>
+    </footer>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 2: EL PROBLEMA & INTENCIÓN/UTILIDAD -->
+  <!-- ========================================== -->
+  <section class="page" id="problema-utilidad">
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge-pill badge-purple">Sección 01</span>
+        <span style="font-size: 13px; font-weight: 700; color: var(--color-purple);">Diagnóstico de Mercado & Propósito</span>
+      </div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--color-text-light);">AIPosts B2B Dossier</div>
+    </header>
+
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding-top: 8px;">
+      <div>
+        <h2 style="font-size: 24px; font-weight: 800; color: #0F0E17;">
+          Por qué todo negocio y comercio necesita <span class="text-purple">AIPosts</span> de forma urgente
+        </h2>
+        <p style="font-size: 12px; line-height: 1.45; color: var(--color-text-muted); margin-top: 4px;">
+          El comercio en redes sociales (Social Commerce) creció un 300%, pero la capacidad operativa de los negocios colapsó. La gran mayoría no cuenta con personal dedicado las 24 horas ni con diseñadores para mantener su presencia activa.
+        </p>
+      </div>
+
+      <!-- El Dolor Real vs La Solución AIPosts -->
+      <div class="grid-2">
+        <!-- Columna 1: El Dolor de los Comercios -->
+        <div class="card" style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 14px;">
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+            <span style="background: #FEE2E2; color: #DC2626; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">EL PROBLEMA HOY</span>
+            <span style="font-size: 12px; font-weight: 700; color: #991B1B;">Pérdida Crítica de Ventas</span>
+          </div>
+          <ul style="list-style: none; font-size: 11px; line-height: 1.5; color: #7F1D1D; display: flex; flex-direction: column; gap: 8px;">
+            <li><strong>• Respuestas Tardías:</strong> Responder a un cliente 2 horas después significa que ya le compró al competidor más rápido.</li>
+            <li><strong>• Horarios Muertos:</strong> Las personas buscan comprar de noche y fines de semana; sin atención 24/7, esas ventas se evaporan.</li>
+            <li><strong>• Redes Abandonadas:</strong> Crear videos verticales y carruseles exige tiempo y conocimientos de edición que el dueño no tiene.</li>
+            <li><strong>• Saturación y Caos:</strong> Mensajes regados entre WhatsApp personal, WhatsApp Business e Instagram sin orden ni seguimiento.</li>
+          </ul>
+        </div>
+
+        <!-- Columna 2: La Utilidad Transformadora de AIPosts -->
+        <div class="card" style="border-left: 4px solid var(--color-lime); background: #F7FEE7; padding: 14px;">
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+            <span style="background: #ECFCCB; color: #4D7C0F; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">LA UTILIDAD AIPOSTS</span>
+            <span style="font-size: 12px; font-weight: 700; color: #365314;">Atención y Ventas en Piloto Automático</span>
+          </div>
+          <ul style="list-style: none; font-size: 11px; line-height: 1.5; color: #365314; display: flex; flex-direction: column; gap: 8px;">
+            <li><strong>• Respuesta en &lt; 3 Segundos:</strong> Interacción automática con saludo personalizado y entrega de catálogo o precios al instante.</li>
+            <li><strong>• Filtro y Calificación de Leads:</strong> Identifica qué producto busca el cliente, su presupuesto y teléfono antes de pasarlo al asesor.</li>
+            <li><strong>• Creación Inteligente de Videos:</strong> Genera guiones, ideas y videos cortos para Reels/TikTok listos para publicar en 1 clic.</li>
+            <li><strong>• Bandeja Centralizada Única:</strong> Todo WhatsApp, Instagram y Messenger en una sola pantalla web y en el teléfono móvil del dueño.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Imagen Real de la Aplicación: Dashboard Desktop & Mobile -->
+      <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <span style="font-size: 11px; font-weight: 700; color: #1E1B4B; text-transform: uppercase; letter-spacing: 0.04em;">
+            Interfaz Real de la Aplicación — Panel de Control Ejecutivo
+          </span>
+          <span class="badge-pill badge-purple" style="font-size: 9px;">Diseño Limpio, Rápido y Sin Slop</span>
+        </div>
+        <div class="device-mockup-frame" style="max-height: 98mm;">
+          <img src="../prototypes/01_dashboard_desktop_mobile.jpg" alt="Dashboard AIPosts Web y Móvil" style="width: 100%; height: 98mm; object-fit: cover; object-position: top;">
+        </div>
+      </div>
+
+      <!-- Conclusión Estratégica -->
+      <div style="background: #FFFFFF; border-radius: 10px; padding: 10px 14px; border: 1px solid var(--color-card-border); display: flex; align-items: center; gap: 12px;">
+        <div style="background: var(--color-purple-soft); color: var(--color-purple); width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex-shrink: 0;">✓</div>
+        <div style="font-size: 11px; line-height: 1.4; color: var(--color-text-main);">
+          <strong>Propuesta de Valor Comercial Imbatible:</strong> No vendemos "software complicado"; vendemos un <em>asistente de ventas que nunca duerme</em> y un <em>creador de contenido</em> para el negocio por una fracción del sueldo de un empleado.
+        </div>
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <span>AIPosts • Intención, Dolor y Utilidad en el Mercado</span>
+      <span>Página 2 de 6</span>
+    </footer>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 3: FLUJOS CONVERSACIONALES & CRM   -->
+  <!-- ========================================== -->
+  <section class="page" id="flujos-crm">
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge-pill badge-purple">Sección 02</span>
+        <span style="font-size: 13px; font-weight: 700; color: var(--color-purple);">Arquitectura de Flujos y Captura de Ventas</span>
+      </div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--color-text-light);">AIPosts B2B Dossier</div>
+    </header>
+
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding-top: 6px;">
+      <div>
+        <h2 style="font-size: 23px; font-weight: 800; color: #0F0E17;">
+          Flujos Interactivos: <span class="text-purple">De seguidor curioso a cliente comprador</span> en 4 pasos
+        </h2>
+        <p style="font-size: 11.5px; line-height: 1.4; color: var(--color-text-muted); margin-top: 3px;">
+          Un motor conversacional intuitivo estilo ManyChat pero simplificado: el dueño del negocio puede crear flujos completos de venta sin tocar una sola línea de código, usando botones, menús táctiles y respuestas inteligentes.
+        </p>
+      </div>
+
+      <!-- Diagrama de Flujo en 4 Pasos -->
+      <div class="grid-4">
+        <div class="card" style="padding: 10px; background: #FFFFFF;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+            <span class="badge-pill badge-purple" style="font-size: 9px; padding: 2px 6px;">Paso 1</span>
+            <span style="font-size: 14px;">⚡</span>
+          </div>
+          <div style="font-size: 11px; font-weight: 800; color: #1E1B4B;">Disparador</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.35; margin-top: 2px;">
+            El usuario comenta una palabra clave en un Reel o envía un DM pidiendo información.
+          </div>
+        </div>
+
+        <div class="card" style="padding: 10px; background: #FFFFFF;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+            <span class="badge-pill badge-lime" style="font-size: 9px; padding: 2px 6px;">Paso 2</span>
+            <span style="font-size: 14px;">💬</span>
+          </div>
+          <div style="font-size: 11px; font-weight: 800; color: #365314;">Respuesta Inmediata</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.35; margin-top: 2px;">
+            AIPosts responde en 2 segundos por mensaje privado con botones y opciones de compra.
+          </div>
+        </div>
+
+        <div class="card" style="padding: 10px; background: #FFFFFF;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+            <span class="badge-pill badge-purple" style="font-size: 9px; padding: 2px 6px;">Paso 3</span>
+            <span style="font-size: 14px;">📁</span>
+          </div>
+          <div style="font-size: 11px; font-weight: 800; color: #1E1B4B;">Entrega de Catálogo</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.35; margin-top: 2px;">
+            Envía fotos del producto, enlace a la tienda online o agenda de citas automáticamente.
+          </div>
+        </div>
+
+        <div class="card" style="padding: 10px; background: #FFFFFF;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+            <span class="badge-pill badge-lime" style="font-size: 9px; padding: 2px 6px;">Paso 4</span>
+            <span style="font-size: 14px;">🎯</span>
+          </div>
+          <div style="font-size: 11px; font-weight: 800; color: #365314;">Cierre o Derivación</div>
+          <div style="font-size: 10px; color: var(--color-text-muted); line-height: 1.35; margin-top: 2px;">
+            Registra el contacto en el CRM con etiquetas y avisa al asesor humano si requiere cierre VIP.
+          </div>
+        </div>
+      </div>
+
+      <!-- Módulos Visuales: Builder + Inbox en paralelo -->
+      <div class="grid-2" style="gap: 12px;">
+        <div>
+          <div style="font-size: 11px; font-weight: 700; color: var(--color-purple); margin-bottom: 4px;">
+            Módulo 1: Constructor de Flujos Visual (No-Code)
+          </div>
+          <div class="device-mockup-frame" style="height: 108mm;">
+            <img src="../prototypes/02_flow_builder_desktop_mobile.jpg" alt="Constructor de Flujos AIPosts" style="width: 100%; height: 108mm; object-fit: cover; object-position: top;">
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size: 11px; font-weight: 700; color: #65A30D; margin-bottom: 4px;">
+            Módulo 2: Bandeja Unificada & CRM de Contactos
+          </div>
+          <div class="device-mockup-frame" style="height: 108mm;">
+            <img src="../prototypes/03_inbox_crm_desktop_mobile.jpg" alt="Bandeja Unificada y CRM AIPosts" style="width: 100%; height: 108mm; object-fit: cover; object-position: top;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Ventaja para el Negocio Cliente -->
+      <div class="card card-dark" style="padding: 10px 14px; display: flex; justify-content: space-between; align-items: center;">
+        <div style="font-size: 11px; line-height: 1.4;">
+          <strong style="color: var(--color-lime-bright);">Control Total desde el Celular:</strong> El dueño o sus vendedores reciben los prospectos ya calificados directamente en la interfaz móvil, listos solo para concretar el cobro.
+        </div>
+        <span class="badge-pill badge-dark" style="flex-shrink: 0; font-size: 9px;">Cero Código Requerido</span>
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <span>AIPosts • Flujos de Venta Automatizada y Bandeja Omnicanal</span>
+      <span>Página 3 de 6</span>
+    </footer>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 4: ESTUDIO DE VIDEOS & COLAS       -->
+  <!-- ========================================== -->
+  <section class="page" id="estudio-colas">
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge-pill badge-purple">Sección 03</span>
+        <span style="font-size: 13px; font-weight: 700; color: var(--color-purple);">Diferencial Tecnológico y Ventaja Competitiva</span>
+      </div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--color-text-light);">AIPosts B2B Dossier</div>
+    </header>
+
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding-top: 6px;">
+      <div>
+        <h2 style="font-size: 23px; font-weight: 800; color: #0F0E17;">
+          Más allá de ManyChat: <span class="text-purple">Estudio de Videos Cortos</span> y <span class="text-lime">Colas Automáticas</span>
+        </h2>
+        <p style="font-size: 11.5px; line-height: 1.4; color: var(--color-text-muted); margin-top: 3px;">
+          Las herramientas tradicionales como ManyChat solo responden mensajes. AIPosts da el salto definitivo al integrar un generador de contenido visual que alimenta las redes del negocio de manera continua y autónoma.
+        </p>
+      </div>
+
+      <!-- Tabla Comparativa Ejecutiva -->
+      <div class="card" style="padding: 10px 14px;">
+        <div style="display: grid; grid-template-columns: 2fr 1.5fr 2fr; gap: 8px; font-size: 10.5px; align-items: center;">
+          <div style="font-weight: 800; color: var(--color-text-light); text-transform: uppercase;">Capacidad Operativa</div>
+          <div style="font-weight: 700; color: #6B7280; text-align: center;">ManyChat Tradicional</div>
+          <div style="font-weight: 800; color: var(--color-purple); text-align: center; background: var(--color-purple-soft); padding: 4px 8px; border-radius: 6px;">Plataforma AIPosts</div>
+
+          <div style="border-top: 1px solid #F3F4F6; padding-top: 4px;"><strong>Respuestas Automáticas en WhatsApp e IG</strong></div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #059669;">✓ Sí</div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #059669; font-weight: 700;">✓ Sí (Optimizado y Rápido)</div>
+
+          <div style="border-top: 1px solid #F3F4F6; padding-top: 4px;"><strong>Creación de Videos Cortos (Reels / TikTok)</strong></div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #DC2626;">✗ No disponible</div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #059669; font-weight: 700;">✓ Estudio Integrado en 1 Clic</div>
+
+          <div style="border-top: 1px solid #F3F4F6; padding-top: 4px;"><strong>Colas Continuas de Publicación Inteligente</strong></div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #DC2626;">✗ Requiere otra herramienta</div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #059669; font-weight: 700;">✓ Sistema de Colas 24/7 Integrado</div>
+
+          <div style="border-top: 1px solid #F3F4F6; padding-top: 4px;"><strong>Modelo de Precios para Clientes</strong></div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #DC2626;">Penaliza por número de contactos</div>
+          <div style="border-top: 1px solid #F3F4F6; text-align: center; color: #059669; font-weight: 700;">Tarifas Claras y de Alto Margen</div>
+        </div>
+      </div>
+
+      <!-- Módulos Visuales: Estudio de Video + Colas de Publicación -->
+      <div class="grid-2" style="gap: 12px;">
+        <div>
+          <div style="font-size: 11px; font-weight: 700; color: var(--color-purple); margin-bottom: 4px;">
+            Módulo 3: Estudio de Generación de Videos y Contenido
+          </div>
+          <div class="device-mockup-frame" style="height: 104mm;">
+            <img src="../prototypes/04_studio_ai_brag_desktop_mobile.jpg" alt="Estudio de Creación de Contenido AIPosts" style="width: 100%; height: 104mm; object-fit: cover; object-position: top;">
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size: 11px; font-weight: 700; color: #65A30D; margin-bottom: 4px;">
+            Módulo 4: Colas de Publicación & Estado de Canales
+          </div>
+          <div class="device-mockup-frame" style="height: 104mm;">
+            <img src="../prototypes/05_queues_channels_drawer_desktop_mobile.jpg" alt="Colas de Publicación AIPosts" style="width: 100%; height: 104mm; object-fit: cover; object-position: top;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Explicación de las Colas -->
+      <div style="background: #FFFFFF; border-radius: 10px; padding: 8px 14px; border: 1px solid var(--color-card-border); font-size: 10.5px; color: var(--color-text-muted); line-height: 1.4;">
+        <strong style="color: #1E1B4B;">Colas de Publicación sin Esfuerzo:</strong> El comercio coloca sus posts en cola y la plataforma se encarga de distribuirlos automáticamente a los canales sociales conectados (WhatsApp Cloud, Instagram Graph API, Facebook), garantizando visibilidad diaria constante.
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <span>AIPosts • Ventaja Tecnológica: Video Studio y Colas Inteligentes</span>
+      <span>Página 4 de 6</span>
+    </footer>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 5: MODELO DE NEGOCIO & PRECIOS     -->
+  <!-- ========================================== -->
+  <section class="page" id="modelo-precios">
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge-pill badge-purple">Sección 04</span>
+        <span style="font-size: 13px; font-weight: 700; color: var(--color-purple);">Modelo de Negocio y Rentabilidad B2B</span>
+      </div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--color-text-light);">AIPosts B2B Dossier</div>
+    </header>
+
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding-top: 8px;">
+      <div>
+        <h2 style="font-size: 23px; font-weight: 800; color: #0F0E17;">
+          Estructura de Tarifas Mensuales por Cliente y <span class="text-lime">Proyección de Ingresos</span>
+        </h2>
+        <p style="font-size: 11.5px; line-height: 1.4; color: var(--color-text-muted); margin-top: 3px;">
+          Un modelo de suscripción mensual recurrente (SaaS) altamente rentable para el socio comercial. Los comercios pagan con gusto porque el servicio les genera ventas directas y les ahorra el costo de contratar asistentes.
+        </p>
+      </div>
+
+      <!-- 3 Planes Comerciales Sugeridos -->
+      <div class="grid-3">
+        <!-- Plan 1 -->
+        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; border-top: 4px solid var(--color-purple);">
+          <div>
+            <div class="badge-pill badge-purple" style="font-size: 9px; margin-bottom: 6px;">Emprendedor</div>
+            <div style="font-size: 26px; font-weight: 800; color: var(--color-purple); font-family: 'Outfit';">
+              $29 <span style="font-size: 13px; font-weight: 600; color: var(--color-text-muted);">/ mes</span>
+            </div>
+            <div style="font-size: 10px; color: var(--color-text-light); margin-bottom: 10px;">Para marcas personales y tiendas nuevas</div>
+            <ul style="list-style: none; font-size: 10px; line-height: 1.5; color: var(--color-text-main); display: flex; flex-direction: column; gap: 5px;">
+              <li>✓ 1 Canal (WhatsApp o Instagram)</li>
+              <li>✓ Hasta 1,500 contactos activos</li>
+              <li>✓ Respuestas automáticas ilimitadas</li>
+              <li>✓ 3 Flujos interactivos de venta</li>
+              <li>✓ Acceso Web y Web Móvil (/m)</li>
+            </ul>
+          </div>
+          <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #F3F4F6; font-size: 9.5px; color: var(--color-text-muted); text-align: center;">
+            Cobro sugerido: <strong>$29 - $39 / mes</strong>
+          </div>
+        </div>
+
+        <!-- Plan 2 (Estrella) -->
+        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; border-top: 4px solid var(--color-lime); background: #FAFDF5; border: 2px solid var(--color-lime);">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <span class="badge-pill badge-lime" style="font-size: 9px;">Negocio Pro</span>
+              <span style="font-size: 9px; font-weight: 800; color: #4D7C0F; background: #ECFCCB; padding: 2px 6px; border-radius: 4px;">MÁS VENDIDO</span>
+            </div>
+            <div style="font-size: 26px; font-weight: 800; color: #3F6212; font-family: 'Outfit';">
+              $69 <span style="font-size: 13px; font-weight: 600; color: var(--color-text-muted);">/ mes</span>
+            </div>
+            <div style="font-size: 10px; color: var(--color-text-light); margin-bottom: 10px;">Para tiendas con catálogo y restaurantes</div>
+            <ul style="list-style: none; font-size: 10px; line-height: 1.5; color: var(--color-text-main); display: flex; flex-direction: column; gap: 5px;">
+              <li>✓ <strong>3 Canales simultáneos</strong> (WA + IG + FB)</li>
+              <li>✓ Hasta 5,000 contactos activos</li>
+              <li>✓ Flujos ilimitados de venta y captación</li>
+              <li>✓ <strong>Estudio de Videos y Carruseles</strong> (30/mes)</li>
+              <li>✓ Colas continuas de publicación</li>
+              <li>✓ CRM con etiquetas y exportación</li>
+            </ul>
+          </div>
+          <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #E5E7EB; font-size: 9.5px; color: #365314; text-align: center;">
+            Cobro sugerido: <strong>$69 - $89 / mes</strong>
+          </div>
+        </div>
+
+        <!-- Plan 3 -->
+        <div class="card card-dark" style="display: flex; flex-direction: column; justify-content: space-between; border-top: 4px solid #C4B5FD;">
+          <div>
+            <div class="badge-pill badge-dark" style="font-size: 9px; margin-bottom: 6px;">Agencia / Multi-Sede</div>
+            <div style="font-size: 26px; font-weight: 800; color: #FFFFFF; font-family: 'Outfit';">
+              $149 <span style="font-size: 13px; font-weight: 600; color: #9CA3AF;">/ mes</span>
+            </div>
+            <div style="font-size: 10px; color: #9CA3AF; margin-bottom: 10px;">Para empresas grandes y franquicias</div>
+            <ul style="list-style: none; font-size: 10px; line-height: 1.5; color: #E5E7EB; display: flex; flex-direction: column; gap: 5px;">
+              <li>✓ Canales y marcas ilimitadas</li>
+              <li>✓ Contactos ilimitados</li>
+              <li>✓ Generación masiva de videos</li>
+              <li>✓ Múltiples operadores simultáneos</li>
+              <li>✓ Catálogo interactivo con checkout</li>
+              <li>✓ Soporte prioritario dedicado</li>
+            </ul>
+          </div>
+          <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.15); font-size: 9.5px; color: #DDD6FE; text-align: center;">
+            Cobro sugerido: <strong>$149 - $199 / mes</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabla de Proyección Financiera (MRR y Ganancia Neta) -->
+      <div class="card" style="padding: 14px;">
+        <div style="font-size: 12px; font-weight: 800; color: #0F0E17; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+          <span>PROYECCIÓN DE INGRESOS MENSUALES RECURRENTES (MRR) PARA EL SOCIO</span>
+          <span class="badge-pill badge-lime" style="font-size: 9px;">Margen Neto &gt; 80%</span>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+          <thead>
+            <tr style="background: #F3F4F8; color: var(--color-text-muted); text-align: left;">
+              <th style="padding: 6px 10px; border-radius: 6px 0 0 6px;">Clientes Activos</th>
+              <th style="padding: 6px 10px;">Ticket Promedio</th>
+              <th style="padding: 6px 10px;">Ingreso Mensual (MRR)</th>
+              <th style="padding: 6px 10px;">Ingreso Anual (ARR)</th>
+              <th style="padding: 6px 10px; border-radius: 0 6px 6px 0;">Costo Servidor Est.</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="border-bottom: 1px solid #E5E7EB;">
+              <td style="padding: 6px 10px; font-weight: 700;">25 Comercios</td>
+              <td style="padding: 6px 10px;">$69 / mes</td>
+              <td style="padding: 6px 10px; font-weight: 800; color: var(--color-purple);">$1,725 USD</td>
+              <td style="padding: 6px 10px; font-weight: 700;">$20,700 USD</td>
+              <td style="padding: 6px 10px; color: #059669;">~$90 USD</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #E5E7EB; background: #FAF5FF;">
+              <td style="padding: 6px 10px; font-weight: 700; color: var(--color-purple);">50 Comercios</td>
+              <td style="padding: 6px 10px;">$69 / mes</td>
+              <td style="padding: 6px 10px; font-weight: 800; color: var(--color-purple);">$3,450 USD</td>
+              <td style="padding: 6px 10px; font-weight: 700; color: var(--color-purple);">$41,400 USD</td>
+              <td style="padding: 6px 10px; color: #059669;">~$160 USD</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #E5E7EB;">
+              <td style="padding: 6px 10px; font-weight: 700;">150 Comercios</td>
+              <td style="padding: 6px 10px;">$69 / mes</td>
+              <td style="padding: 6px 10px; font-weight: 800; color: #65A30D;">$10,350 USD</td>
+              <td style="padding: 6px 10px; font-weight: 700;">$124,200 USD</td>
+              <td style="padding: 6px 10px; color: #059669;">~$450 USD</td>
+            </tr>
+            <tr style="background: #F0FDF4;">
+              <td style="padding: 6px 10px; font-weight: 800; color: #15803D;">500 Comercios</td>
+              <td style="padding: 6px 10px;">$69 / mes</td>
+              <td style="padding: 6px 10px; font-weight: 800; color: #15803D; font-size: 12px;">$34,500 USD</td>
+              <td style="padding: 6px 10px; font-weight: 800; color: #15803D; font-size: 12px;">$414,000 USD</td>
+              <td style="padding: 6px 10px; color: #059669;">~$1,200 USD</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Conclusión Económica -->
+      <div style="background: #FFFFFF; border-radius: 10px; padding: 10px 14px; border: 1px solid var(--color-card-border); font-size: 10.5px; color: var(--color-text-muted); line-height: 1.4;">
+        <strong style="color: #1E1B4B;">Cero Inventario, Cero Logística:</strong> Al tratarse de un software en la nube, el costo de añadir un nuevo cliente es prácticamente nulo. El socio comercial mantiene un flujo de caja en dólares mensual, constante y escalable.
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <span>AIPosts • Modelo Financiero y Tarifas de Suscripción</span>
+      <span>Página 5 de 6</span>
+    </footer>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- PÁGINA 6: ALIANZA, HOJA DE RUTA & CIERRE  -->
+  <!-- ========================================== -->
+  <section class="page" id="alianza-ruta">
+    <header class="page-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge-pill badge-purple">Sección 05</span>
+        <span style="font-size: 13px; font-weight: 700; color: var(--color-purple);">Alianza Estratégica & Hoja de Ruta de Lanzamiento</span>
+      </div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--color-text-light);">AIPosts B2B Dossier</div>
+    </header>
+
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding-top: 8px;">
+      <div>
+        <h2 style="font-size: 23px; font-weight: 800; color: #0F0E17;">
+          La Estructura de la Alianza: <span class="text-purple">Roles Claros</span> y <span class="text-lime">Retorno Rápido</span>
+        </h2>
+        <p style="font-size: 11.5px; line-height: 1.4; color: var(--color-text-muted); margin-top: 3px;">
+          Una asociación diseñada para la velocidad. Nosotros aportamos la tecnología de vanguardia y el soporte técnico continuo; el socio comercial lidera la distribución en el mercado y captura el flujo de ingresos.
+        </p>
+      </div>
+
+      <!-- Roles de la Alianza -->
+      <div class="grid-2">
+        <div class="card" style="border-top: 4px solid var(--color-purple); padding: 14px;">
+          <div style="font-size: 12px; font-weight: 800; color: var(--color-purple); margin-bottom: 6px;">
+            EQUIPO TECNOLÓGICO (NOSOTROS)
+          </div>
+          <ul style="list-style: none; font-size: 10.5px; line-height: 1.5; color: var(--color-text-main); display: flex; flex-direction: column; gap: 6px;">
+            <li>✓ Mantenimiento de servidores en la nube y base de datos de alta velocidad.</li>
+            <li>✓ Actualización continua de conectores con WhatsApp, Instagram y Meta.</li>
+            <li>✓ Incorporación de nuevas funciones de generación de video e inteligencia artificial.</li>
+            <li>✓ Garantía de disponibilidad del servicio del 99.9%.</li>
+            <li>✓ Soporte técnico especializado de segundo nivel.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-top: 4px solid var(--color-lime); padding: 14px;">
+          <div style="font-size: 12px; font-weight: 800; color: #4D7C0F; margin-bottom: 6px;">
+            SOCIO COMERCIAL (USTED)
+          </div>
+          <ul style="list-style: none; font-size: 10.5px; line-height: 1.5; color: var(--color-text-main); display: flex; flex-direction: column; gap: 6px;">
+            <li>✓ Distribución y captación de comercios, marcas y negocios en su región.</li>
+            <li>✓ Facturación directa a los clientes registrados bajo sus propias condiciones.</li>
+            <li>✓ Demostraciones en vivo de la aplicación usando la versión móvil rápida (/m).</li>
+            <li>✓ Configuración inicial de plantillas y flujos para clientes locales.</li>
+            <li>✓ Retención del 80%+ del ingreso mensual recurrente generado.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Hoja de Ruta de 4 Semanas para el Lanzamiento -->
+      <div class="card" style="padding: 14px;">
+        <div style="font-size: 12px; font-weight: 800; color: #0F0E17; margin-bottom: 10px;">
+          HOJA DE RUTA DE DESPLIEGUE (DE CERO A CLIENTES EN 4 SEMANAS)
+        </div>
+        <div class="grid-4" style="gap: 10px;">
+          <div style="background: #F8F9FD; padding: 10px; border-radius: 8px; border-left: 3px solid var(--color-purple);">
+            <div style="font-size: 10px; font-weight: 800; color: var(--color-purple);">SEMANA 1</div>
+            <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">Acuerdo y Acceso</div>
+            <div style="font-size: 9.5px; color: var(--color-text-muted); line-height: 1.35; margin-top: 4px;">
+              Firma del acuerdo de distribución y entrega de paneles de administración máster.
+            </div>
+          </div>
+
+          <div style="background: #F8F9FD; padding: 10px; border-radius: 8px; border-left: 3px solid var(--color-lime);">
+            <div style="font-size: 10px; font-weight: 800; color: #65A30D;">SEMANA 2</div>
+            <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">10 Clientes Piloto</div>
+            <div style="font-size: 9.5px; color: var(--color-text-muted); line-height: 1.35; margin-top: 4px;">
+              Activación de los primeros 10 comercios con flujos de WhatsApp y catálogos en vivo.
+            </div>
+          </div>
+
+          <div style="background: #F8F9FD; padding: 10px; border-radius: 8px; border-left: 3px solid var(--color-purple);">
+            <div style="font-size: 10px; font-weight: 800; color: var(--color-purple);">SEMANA 3</div>
+            <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">Métricas y Casos</div>
+            <div style="font-size: 9.5px; color: var(--color-text-muted); line-height: 1.35; margin-top: 4px;">
+              Medición de ventas generadas por los bots y recopilación de testimonios locales.
+            </div>
+          </div>
+
+          <div style="background: #F8F9FD; padding: 10px; border-radius: 8px; border-left: 3px solid #10B981;">
+            <div style="font-size: 10px; font-weight: 800; color: #059669;">SEMANA 4</div>
+            <div style="font-size: 11px; font-weight: 700; color: #1E1B4B; margin-top: 2px;">Escala Comercial</div>
+            <div style="font-size: 9.5px; color: var(--color-text-muted); line-height: 1.35; margin-top: 4px;">
+              Lanzamiento de campaña masiva y comercialización abierta para alcanzar los 50 clientes.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tarjeta de Llamado a la Acción y Contacto -->
+      <div class="card card-dark" style="padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 14px; font-weight: 800; color: #FFFFFF;">¿Listo para iniciar la distribución de AIPosts?</div>
+          <div style="font-size: 11px; color: #C4B5FD; margin-top: 2px;">
+            La demanda de automatización conversacional está en su punto más alto. Construyamos juntos un negocio SaaS de alto impacto.
+          </div>
+        </div>
+        <div style="text-align: right; flex-shrink: 0;">
+          <div style="background: var(--color-lime); color: #14532D; padding: 8px 16px; border-radius: 8px; font-weight: 800; font-size: 12px; display: inline-block;">
+            Comenzar Alianza Hoy
+          </div>
+          <div style="font-size: 10px; color: #9CA3AF; margin-top: 4px;">AIPosts Commercial Team</div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <span>AIPosts • Alianza Estratégica, Hoja de Ruta y Próximos Pasos</span>
+      <span>Página 6 de 6</span>
+    </footer>
+  </section>
+
+</body>
+</html>
