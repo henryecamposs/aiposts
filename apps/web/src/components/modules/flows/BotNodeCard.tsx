@@ -45,13 +45,13 @@ export const NODE_BADGE_LABEL: Record<FlowNode['type'], string> = {
   ai_reply: 'IA con Memoria',
   condition: 'Decisión Sí / No',
   user_input: 'Guardar Variable',
-  api_request: 'Origen API / Array',
-  carousel: 'Carrusel Multi-Red',
+  api_request: 'Consultar Catálogo',
+  carousel: 'Carrusel Productos',
   product_card: 'Tarjeta Producto',
   cart_checkout: 'Carrito y Checkout',
   goto_bot: 'Conectar a Bot',
   assign_agent: 'Asignar Agente',
-  action: 'Variable / CRM',
+  action: 'Guardar Dato / CRM',
   delay: 'Espera',
   action_tag: 'Guardar Cliente',
 };
@@ -183,7 +183,7 @@ export function BotNodeCard({
           <div className="rounded-lg bg-background border border-border px-2 py-1.5 space-y-1">
             <div className="flex items-center justify-between text-[10px] font-mono">
               <span className="text-primary font-bold">
-                {item.apiConfig.dataSourceKind === 'local_store_products' ? 'TIENDA LOCAL' : item.apiConfig.method}
+                {item.apiConfig.dataSourceKind === 'local_store_products' ? 'TIENDA' : item.apiConfig.method}
               </span>
               <span className="text-muted-foreground">→ {`{{${item.apiConfig.saveToVariable}}}`}</span>
             </div>

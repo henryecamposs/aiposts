@@ -39,6 +39,8 @@ import {
   ArrowDown,
   Settings,
   Eye,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -202,6 +204,7 @@ const FlowCanvasArea: React.FC<FlowCanvasAreaProps> = ({
           onNodeDragStop={onNodeDragStop}
           connectionLineStyle={{ stroke: 'var(--primary)', strokeWidth: 2.5 }}
           defaultEdgeOptions={{ animated: true }}
+          proOptions={{ hideAttribution: true }}
           fitView
           className="w-full h-full"
           style={{ width: '100%', height: '100%' }}
@@ -263,6 +266,7 @@ const FlowsModuleContent: React.FC = () => {
   const [viewingCustomVar, setViewingCustomVar] = useState<BotVariable | null>(null);
   const [viewingSystemVar, setViewingSystemVar] = useState<SystemVariableInfo | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState<boolean>(false);
+  const [botBarCollapsed, setBotBarCollapsed] = useState<boolean>(true);
 
   // Campos para Editar Bot Rápido
   const [editName, setEditName] = useState('');
@@ -915,7 +919,7 @@ const FlowsModuleContent: React.FC = () => {
             }`}
           >
             <GitBranch className="w-4 h-4" />
-            <span>Mis Bots y Lienzo ({flows.length})</span>
+            <span>Mis Bots ({flows.length})</span>
           </button>
 
           <button
@@ -928,7 +932,7 @@ const FlowsModuleContent: React.FC = () => {
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Plantillas ManyChat ({BOT_TEMPLATES.length})</span>
+            <span>Plantillas de Bots ({BOT_TEMPLATES.length})</span>
           </button>
 
           <button
@@ -941,7 +945,7 @@ const FlowsModuleContent: React.FC = () => {
             }`}
           >
             <Braces className="w-4 h-4" />
-            <span>Variables y Arrays ({variables.length + SYSTEM_VARIABLE_CATALOG.length})</span>
+            <span>Variables y Datos ({variables.length + SYSTEM_VARIABLE_CATALOG.length})</span>
           </button>
         </div>
 
@@ -1002,7 +1006,7 @@ const FlowsModuleContent: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold font-display">
-                  Variables Pre-guardadas y Arrays del Negocio
+                  Variables y Datos del Negocio
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Valores que se cargan automáticamente en cualquier nodo de tus bots
@@ -1024,7 +1028,13 @@ const FlowsModuleContent: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-primary">{`{{${v.key}}}`}</span>
                       <Badge tone={v.valueType === 'array' ? 'lime' : 'soft'}>
-                        {v.valueType.toUpperCase()}
+                        {v.valueType === 'array'
+                          ? 'CATÁLOGO'
+                          : v.valueType === 'text'
+                            ? 'TEXTO'
+                            : v.valueType === 'number'
+                              ? 'NÚMERO'
+                              : 'ENLACE'}
                       </Badge>
                     </div>
                     <div className="text-xs font-semibold">{v.label}</div>
@@ -1069,7 +1079,7 @@ const FlowsModuleContent: React.FC = () => {
           <Card className="lg:col-span-6 space-y-3">
             <div>
               <h2 className="text-base font-bold font-display">
-                Variables de Sistema y Arrays Nativos
+                Datos Automáticos del Negocio y Cliente
               </h2>
               <p className="text-xs text-muted-foreground">
                 Inyectadas automáticamente por la plataforma en cada turno
@@ -1113,10 +1123,10 @@ const FlowsModuleContent: React.FC = () => {
       {/* ======================= PESTAÑA 1: EDITOR VISUAL DE BOTS Y LIENZO ======================= */}
       {subTab === 'builder' && activeFlow && (
         <>
-          {/* BARRA SUPERIOR UNIFICADA DEL BOT */}
-          <Card padding="sm" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-[260px] max-w-sm flex-1">
+          {/* BARRA SUPERIOR UNIFICADA DEL BOT (COLAPSABLE, INICIA CONTRAÍDA) */}
+          <Card padding="sm" className={`transition-all duration-200 ${botBarCollapsed ? 'py-2 space-y-0' : 'space-y-3'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-[240px] max-w-sm flex-1">
                 <div className="w-8 h-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
                   <Bot className="w-4 h-4" />
                 </div>
@@ -1132,7 +1142,7 @@ const FlowsModuleContent: React.FC = () => {
                         setSelectedEdgeId(null);
                       }
                     }}
-                    className="w-full rounded-xl bg-background border border-border px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer shadow-xs"
+                    className="w-full rounded-xl bg-background border border-border px-3 py-1.5 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer shadow-xs truncate"
                   >
                     {flows.map((flow) => (
                       <option key={flow.id} value={flow.id}>
@@ -1141,118 +1151,143 @@ const FlowsModuleContent: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                {botBarCollapsed && (
+                  <Badge tone={activeFlow.status === 'active' ? 'lime' : 'soft'} className="shrink-0 text-[10px] hidden sm:inline-flex">
+                    {activeFlow.status === 'active' ? '🟢 Operativo' : '⏸️ Pausa'}
+                  </Badge>
+                )}
               </div>
 
               {/* Botones de Acción: Chat, Editar, Eliminar, Estado y Guardar */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => setIsSimulatorOpen(true)}
-                  className="font-bold border border-primary/30 relative"
+                  className="font-bold border border-primary/30 relative h-8 px-2.5"
                   title="Abrir simulador en vivo"
                 >
-                  <MessageSquare className="w-4 h-4 text-primary" />
+                  <MessageSquare className="w-3.5 h-3.5 text-primary" />
                   <span>Chat</span>
                   <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
                 </Button>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditBotModalOpen(true)}
-                  title="Editar nombre, descripción y canales del bot"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Editar</span>
-                </Button>
+                {!botBarCollapsed && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2.5"
+                      onClick={() => setEditBotModalOpen(true)}
+                      title="Editar nombre, descripción y canales del bot"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Editar</span>
+                    </Button>
 
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:bg-destructive/10"
-                  onClick={() => setDeleteConfirmOpen(true)}
-                  disabled={flows.length <= 1}
-                  title={flows.length <= 1 ? 'No puedes eliminar el único bot' : 'Eliminar este bot'}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar</span>
-                </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-destructive hover:bg-destructive/10"
+                      onClick={() => setDeleteConfirmOpen(true)}
+                      disabled={flows.length <= 1}
+                      title={flows.length <= 1 ? 'No puedes eliminar el único bot' : 'Eliminar este bot'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Eliminar</span>
+                    </Button>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    const res = await toggleFlow.mutateAsync(activeFlow.id);
-                    setDraftFlow(res);
-                    toast.success(res.status === 'active' ? 'Bot activado' : 'Bot en pausa');
-                  }}
-                >
-                  {activeFlow.status === 'active' ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
-                      <span className="text-primary font-bold">Activo</span>
-                    </>
-                  ) : (
-                    <>
-                      <PauseCircle className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>En pausa</span>
-                    </>
-                  )}
-                </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2.5"
+                      onClick={async () => {
+                        const res = await toggleFlow.mutateAsync(activeFlow.id);
+                        setDraftFlow(res);
+                        toast.success(res.status === 'active' ? 'Bot activado' : 'Bot en pausa');
+                      }}
+                    >
+                      {activeFlow.status === 'active' ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                          <span className="text-primary font-bold">Activo</span>
+                        </>
+                      ) : (
+                        <>
+                          <PauseCircle className="w-3.5 h-3.5 text-muted-foreground" />
+                          <span>En pausa</span>
+                        </>
+                      )}
+                    </Button>
 
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  title="Duplicar Bot"
-                  onClick={async () => {
-                    const copy = await duplicateFlow.mutateAsync(activeFlow.id);
-                    setSelectedFlowId(copy.id);
-                    setDraftFlow(copy);
-                    toast.success(`Bot duplicado como "${copy.name}".`);
-                  }}
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      title="Duplicar Bot"
+                      onClick={async () => {
+                        const copy = await duplicateFlow.mutateAsync(activeFlow.id);
+                        setSelectedFlowId(copy.id);
+                        setDraftFlow(copy);
+                        toast.success(`Bot duplicado como "${copy.name}".`);
+                      }}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </Button>
+                  </>
+                )}
 
                 <Button
                   variant="accent"
                   size="sm"
                   onClick={() => void persistDraftFlow(activeFlow)}
-                  className="font-bold shadow-sm"
+                  className="font-bold shadow-sm h-8 px-3"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Guardar Bot</span>
                 </Button>
+
+                {/* Botón Contraer / Expandir */}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={() => setBotBarCollapsed((prev) => !prev)}
+                  title={botBarCollapsed ? 'Expandir barra de datos del bot' : 'Contraer barra de datos del bot'}
+                  aria-expanded={!botBarCollapsed}
+                >
+                  {botBarCollapsed ? <ChevronDown className="w-4 h-4 text-primary" /> : <ChevronUp className="w-4 h-4" />}
+                </Button>
               </div>
             </div>
 
-            {/* Información consolidada del Bot */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-border/80">
-              <div className="space-y-0.5 min-w-0 max-w-2xl">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold font-display text-foreground truncate">
-                    {activeFlow.name}
-                  </h2>
-                  <Badge tone={activeFlow.status === 'active' ? 'lime' : 'soft'}>
-                    {activeFlow.status === 'active' ? '🟢 Operativo' : '⏸️ En pausa'}
-                  </Badge>
-                  <span className="text-[11px] text-muted-foreground font-mono">
-                    · Disparador: {activeFlow.triggerType}
-                  </span>
+            {/* Información consolidada del Bot (Oculta al contraer para máxima visibilidad del lienzo) */}
+            {!botBarCollapsed && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-border/80">
+                <div className="space-y-0.5 min-w-0 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold font-display text-foreground truncate">
+                      {activeFlow.name}
+                    </h2>
+                    <Badge tone={activeFlow.status === 'active' ? 'lime' : 'soft'}>
+                      {activeFlow.status === 'active' ? '🟢 Operativo' : '⏸️ En pausa'}
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground font-medium">
+                      · {TRIGGER_CATALOG.find((t) => t.type === activeFlow.triggerType)?.label ?? activeFlow.triggerType}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {activeFlow.description || 'Sin descripción configurada.'}
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground truncate">
-                  {activeFlow.description || 'Sin descripción configurada.'}
-                </p>
-              </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {activeFlow.channels.map((ch) => (
-                  <ChannelBadge key={ch} channel={ch} />
-                ))}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {activeFlow.channels.map((ch) => (
+                    <ChannelBadge key={ch} channel={ch} />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </Card>
 
           {/* Barra contextual cuando se selecciona una Conexión */}
@@ -1730,7 +1765,7 @@ const FlowsModuleContent: React.FC = () => {
               >
                 <option value="text">Texto</option>
                 <option value="number">Número</option>
-                <option value="array">Array del Sistema (JSON)</option>
+                <option value="array">Lista / Catálogo de Productos</option>
                 <option value="url">Enlace / Imagen URL</option>
               </select>
             </div>
@@ -1796,11 +1831,21 @@ const FlowsModuleContent: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div className="p-2.5 rounded-xl bg-background border border-border">
                 <span className="text-[10px] text-muted-foreground font-semibold">Tipo de Dato</span>
-                <div className="font-bold uppercase text-xs mt-0.5">{viewingCustomVar.valueType}</div>
+                <div className="font-bold text-xs mt-0.5">
+                  {viewingCustomVar.valueType === 'array'
+                    ? 'Catálogo / Lista'
+                    : viewingCustomVar.valueType === 'text'
+                      ? 'Texto'
+                      : viewingCustomVar.valueType === 'number'
+                        ? 'Número'
+                        : 'Enlace'}
+                </div>
               </div>
               <div className="p-2.5 rounded-xl bg-background border border-border">
-                <span className="text-[10px] text-muted-foreground font-semibold">Ámbito / Scope</span>
-                <div className="font-bold text-xs mt-0.5">{viewingCustomVar.scope}</div>
+                <span className="text-[10px] text-muted-foreground font-semibold">Alcance en Bots</span>
+                <div className="font-bold text-xs mt-0.5">
+                  {viewingCustomVar.scope === 'global_presaved' ? 'Todos los Bots' : 'Por Bot'}
+                </div>
               </div>
             </div>
 

@@ -70,6 +70,13 @@ type: changelog
   3. **Sincronización Inmediata de Aristas en React Flow:** Despachar `addEdge(rfEdge, eds)` síncronamente dentro de `handleConnect` e incorporar `activeFlow?.edges.length` al array de dependencias del efecto de lienzo, resolviendo la discrepancia entre el toast de éxito y el renderizado visual de la línea.
 - **Motivo:** Corregir la usabilidad del lienzo visual y la coherencia del layout responsive.
 
+## ADR-015 — Barra de Bot Colapsable por Defecto, Purga de Jerga Técnica y Posts Studio Simplificado (`2026-11-29 12:30:00-04:00`)
+- **Decisión:**
+  1. **Barra de Datos del Bot Colapsable:** Se añadió alternador tipo Chevron a la barra superior del lienzo de bots (`FlowsModule.tsx`), configurada para iniciar contraída por defecto (`botBarCollapsed = true`). En estado contraído, se reduce a una fila compacta (`py-2`) con el selector del bot, badge operativo, botón Chat, botón Guardar Bot y el Chevron, ahorrando ~90px verticales para el lienzo. Al expandir, despliega los botones secundarios y la fila informativa con canales y disparadores.
+  2. **Posts Studio Limpio:** Se eliminó la pestaña redundante "Crear Video (Reels)" de la barra superior de `PostsStudioModule.tsx`. La creación de videos y reels permanece integrada de forma natural dentro de "Crear Publicación (IA)" mediante el selector multi-formato (`Imagen`, `Video Corto`, `Carrusel`).
+  3. **Purga Radical de Jerga Técnica:** Se reemplazaron términos de ingeniería e infraestructura (*Supabase*, *Linveo*, *VPS*, *React Flow*, *API Array JSON*) por conceptos orientados al suscriptor (*Plan PRO ● Activo*, *Mis Bots*, *Variables y Datos*, *Catálogo de Productos*, *Modo En Vivo*, *Conexión Cifrada y Privada*), además de ocultar la marca de agua de React Flow.
+- **Motivo:** Cumplir las directivas visuales del usuario y maximizar el área de trabajo del lienzo.
+
 
 
 
@@ -83,6 +90,29 @@ type: changelog
 Todos los cambios notables del proyecto **AIPosts** se registran aquí siguiendo *Keep a Changelog* (estrictamente incremental).
 
 ## [Unreleased]
+
+## [2.2.0] - 2026-11-29
+
+### Modificado
+- **Barra de Datos y Controles del Bot Colapsable (`FlowsModule.tsx`):**
+  - La barra superior sobre el lienzo de bots ahora incluye botón chevron para contraer/expandir e inicia contraída por defecto (`botBarCollapsed = true`).
+  - En modo contraído, ocupa una sola fila ultra-compacta (`py-2`) mostrando el selector del bot, indicador de operatividad (`🟢 Operativo`), botón `Chat`, botón `Guardar Bot` y botón de alternancia. Al expandir, muestra los botones de `Editar`, `Eliminar`, `Activo/Pausa`, `Duplicar`, así como la fila inferior con la descripción completa, disparador y canales oficiales conectados, maximizando el espacio vertical del lienzo.
+- **Eliminación de Sub-Pestaña Redundante en Posts Studio (`PostsStudioModule.tsx`):**
+  - Eliminada la pestaña "Crear Video (Reels)" de la barra superior de Posts Studio. La generación de videos verticales queda integrada de forma limpia dentro de "Crear Publicación (IA)" a través del selector multi-formato (`Imagen`, `Video Corto`, `Carrusel`).
+- **Reducción de Ancho del Menú Principal (`AdaptiveShell.tsx`):**
+  - Ancho de barra lateral desktop optimizado a `w-[196px]` (modo contraído `w-[64px]`) con espaciados y tipografía `text-xs font-semibold`, otorgando mayor espacio horizontal al lienzo y tablas de datos.
+- **Limpieza Radical de Jerga Técnica e Infraestructura (Cero Fugas de Plataforma):**
+  - Eliminadas todas las menciones a nombres de infraestructura, hosting, bases de datos y frameworks en textos de cara al usuario (*Supabase*, *Linveo*, *VPS*, *React Flow*, *API Array JSON*).
+  - Sustitución por terminología de alto valor comercial para el suscriptor:
+    - Indicador de estado: `Plan PRO · ● Activo`.
+    - Pestañas de bots: `Mis Bots`, `Plantillas de Bots`, `Variables y Datos`.
+    - Pestaña de datos del bot: `Variables y Datos del Negocio` y `Datos Automáticos del Negocio y Cliente`.
+    - Etiquetas de tipos de datos: `CATÁLOGO`, `TEXTO`, `NÚMERO`, `ENLACE`.
+    - Nodos del lienzo y paleta: `Consultar Catálogo`, `Guardar Dato / CRM`, `Carrusel Productos`.
+    - Selector de datos: `Modo En Vivo` y `Demostración`.
+    - Seguridad de acceso: `Conexión Cifrada y Privada`.
+- **Eliminación Total de la Marca de Agua de Librería en el Lienzo:**
+  - Ocultada la atribución de React Flow mediante `proOptions={{ hideAttribution: true }}` en `<ReactFlow>` y regla CSS permanente `.react-flow__attribution { display: none !important; }`.
 
 ## [2.1.0] - 2026-11-29
 

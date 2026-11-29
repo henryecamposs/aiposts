@@ -1002,7 +1002,7 @@ export class SupabaseDataProvider implements IDataProvider {
       billingCycle: (data.billing_cycle as WorkspaceSubscription['billingCycle']) ?? 'monthly',
       monthlyPriceUsd: Number(data.monthly_price_usd ?? 79),
       currentPeriodEndIso: String(data.current_period_end ?? new Date().toISOString()),
-      currentPeriodEndLabel: 'Suscripción activa en Supabase',
+      currentPeriodEndLabel: 'Plan Activo y Renovado',
       limits: data.limits_json ?? { maxBots: 50, maxChannels: 10, maxProducts: 2000, aiMessagesPerMonth: 25000 },
     };
   }
@@ -1027,7 +1027,7 @@ export class SupabaseDataProvider implements IDataProvider {
       handle: String(row.handle),
       externalAccountId: String(row.external_account_id ?? ''),
       status: row.status === 'connected' ? 'connected' : 'disconnected',
-      followersLabel: 'Conectado en Supabase (Token cifrado)',
+      followersLabel: 'Canal Conectado Oficialmente',
       autoPublishEnabled: Boolean(row.auto_publish_enabled),
       botAutomationEnabled: Boolean(row.bot_automation_enabled),
       lastSyncedLabel: 'Sincronizado',

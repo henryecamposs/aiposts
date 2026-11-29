@@ -161,10 +161,10 @@ export const SettingsModule: React.FC = () => {
                 size="sm"
                 onClick={() => {
                   setDataSource('supabase');
-                  toast.success('Conectado a base de datos.');
+                  toast.success('Modo En Vivo activado.');
                 }}
               >
-                Base de datos
+                Modo En Vivo
               </Button>
             </div>
           </Card>

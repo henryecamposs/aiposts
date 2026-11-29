@@ -176,9 +176,9 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
         {varPickerOpen && (
           <div className="mb-2 p-2.5 rounded-xl bg-background border border-primary/40 max-h-52 overflow-y-auto space-y-2">
             <div className="text-[11px] font-bold text-primary">
-              Toca una variable para insertarla (incluye producto, sucursal.stock, arrays y cliente):
+              Toca una variable para insertarla (incluye producto, sucursal, catálogo y cliente):
             </div>
-            {(['Producto', 'Sucursales y Negocio', 'Arrays y API', 'Cliente y Carrito'] as const).map(
+            {(['Producto', 'Sucursales y Negocio', 'Catálogo y Listas', 'Cliente y Carrito'] as const).map(
               (group) => (
                 <div key={group}>
                   <div className="text-[10px] font-bold text-muted-foreground uppercase mb-1">
@@ -529,12 +529,12 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
         </div>
       )}
 
-      {/* ================= 5. ORIGEN DE DATOS API / TIENDA -> VARIABLE ARRAY TIPADA ================= */}
+      {/* ================= 5. CONSULTAR CATÁLOGO / DATOS EXTERNOS ================= */}
       {node.type === 'api_request' && (
         <div className="p-3 rounded-xl bg-background border border-border space-y-3">
           <div className="font-bold text-primary flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5" />
-            <span>Origen de Datos API / Tienda → Variable Tipo Array</span>
+            <span>Consultar Catálogo de Productos / Datos Externos</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -559,12 +559,12 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
                 }
                 className="w-full rounded-xl bg-card border border-border px-3 py-2 text-xs font-semibold"
               >
-                <option value="local_store_products">Productos configurados en Tienda ({products.length})</option>
-                <option value="external_api">API REST Externa (JSON personalizado)</option>
+                <option value="local_store_products">Productos de tu Tienda ({products.length})</option>
+                <option value="external_api">Conexión Externa o Sistema Web</option>
               </select>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Guardar en Variable Array del Sistema</label>
+              <label className="block font-semibold mb-1">Guardar en Variable de Catálogo</label>
               <Input
                 value={node.apiConfig?.saveToVariable ?? 'api_productos'}
                 onChange={(e) =>
@@ -623,7 +623,7 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
           <div className="space-y-2 pt-2 border-t border-border">
             <div className="flex items-center justify-between">
               <span className="font-bold">
-                Orden y Tipo de cada ítem del Array (se envían en este orden):
+                Orden y Formato de cada producto o ítem:
               </span>
               <Button
                 variant="secondary"
@@ -731,14 +731,14 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
                 }
               />
               <span className="text-[11px]">
-                Enviar también cada ítem del array en orden directo al chat además de pasarlo al Carrusel
+                Enviar también cada producto individual en orden directo al chat además del Carrusel
               </span>
             </label>
           </div>
         </div>
       )}
 
-      {/* ================= 6. CARRUSEL MULTI-RED ================= */}
+      {/* ================= 6. CARRUSEL ADAPTATIVO ================= */}
       {node.type === 'carousel' && (
         <div className="p-3 rounded-xl bg-background border border-border space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -770,9 +770,9 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
                 }
                 className="w-full rounded-xl bg-card border border-border px-3 py-2 text-xs font-semibold"
               >
-                <option value="api_variable">Variable Array (ej. {'{{api_productos}}'})</option>
-                <option value="local_catalog">Catálogo Local de Tienda</option>
-                <option value="local_branches">Sucursales Pre-guardadas</option>
+                <option value="api_variable">Lista de Productos del Bot (ej. {'{{api_productos}}'})</option>
+                <option value="local_catalog">Catálogo Completo de Tienda</option>
+                <option value="local_branches">Sucursales del Negocio</option>
               </select>
             </div>
             <div>

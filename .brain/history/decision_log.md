@@ -60,6 +60,13 @@
   3. **Sincronización Inmediata de Aristas en React Flow:** Despachar `addEdge(rfEdge, eds)` síncronamente dentro de `handleConnect` e incorporar `activeFlow?.edges.length` al array de dependencias del efecto de lienzo, resolviendo la discrepancia entre el toast de éxito y el renderizado visual de la línea.
 - **Motivo:** Corregir la usabilidad del lienzo visual y la coherencia del layout responsive.
 
+## ADR-015 — Barra de Bot Colapsable por Defecto, Purga de Jerga Técnica y Posts Studio Simplificado (`2026-11-29 12:30:00-04:00`)
+- **Decisión:**
+  1. **Barra de Datos del Bot Colapsable:** Se añadió alternador tipo Chevron a la barra superior del lienzo de bots (`FlowsModule.tsx`), configurada para iniciar contraída por defecto (`botBarCollapsed = true`). En estado contraído, se reduce a una fila compacta (`py-2`) con el selector del bot, badge operativo, botón Chat, botón Guardar Bot y el Chevron, ahorrando ~90px verticales para el lienzo. Al expandir, despliega los botones secundarios y la fila informativa con canales y disparadores.
+  2. **Posts Studio Limpio:** Se eliminó la pestaña redundante "Crear Video (Reels)" de la barra superior de `PostsStudioModule.tsx`. La creación de videos y reels permanece integrada de forma natural dentro de "Crear Publicación (IA)" mediante el selector multi-formato (`Imagen`, `Video Corto`, `Carrusel`).
+  3. **Purga Radical de Jerga Técnica:** Se reemplazaron términos de ingeniería e infraestructura (*Supabase*, *Linveo*, *VPS*, *React Flow*, *API Array JSON*) por conceptos orientados al suscriptor (*Plan PRO ● Activo*, *Mis Bots*, *Variables y Datos*, *Catálogo de Productos*, *Modo En Vivo*, *Conexión Cifrada y Privada*), además de ocultar la marca de agua de React Flow.
+- **Motivo:** Cumplir las directivas visuales del usuario y maximizar el área de trabajo del lienzo.
+
 
 
 

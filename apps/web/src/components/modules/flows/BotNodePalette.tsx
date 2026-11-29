@@ -26,7 +26,7 @@ interface BotNodePaletteProps {
 const CATEGORY_TABS = [
   { id: 'all', label: 'Todos' },
   { id: 'Comunicación', label: 'Chat & IA' },
-  { id: 'Lógica y Datos', label: 'Lógica & API' },
+  { id: 'Lógica y Datos', label: 'Datos & Lógica' },
   { id: 'Ventas y Catálogo', label: 'Ventas' },
   { id: 'Flujo y Equipo', label: 'Flujo' },
 ] as const;

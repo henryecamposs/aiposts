@@ -511,8 +511,8 @@ export const TRIGGER_CATALOG: TriggerCatalogEntry[] = [
   {
     type: 'incoming_webhook',
     group: 'Comercio y Sistemas',
-    label: 'Webhook externo / Microservicio',
-    description: 'Recibe datos JSON en tiempo real desde tu ERP, pasarela de pago o microservicio en Linveo.',
+    label: 'Webhook externo / Integraciones',
+    description: 'Recibe datos en tiempo real desde tu sistema, tienda online o pasarela de pago.',
     recommendedChannels: ['whatsapp', 'instagram', 'facebook', 'web_widget'],
   },
 ];
@@ -572,29 +572,29 @@ export const NODE_TYPE_CATALOG: NodeCatalogEntry[] = [
   {
     type: 'api_request',
     category: 'Lógica y Datos',
-    label: 'Origen de Datos API / Tienda',
-    shortBadge: 'Datos API / Array',
-    description: 'Conecta a una API o a los productos de Tienda, mapea tipos (imagen/texto/número) y guarda en variable array.',
-    defaultTitle: 'Consultar API / Catálogo',
-    defaultSubtitle: 'Mapea a variable array del sistema',
-    defaultBody: 'Obtiene datos JSON o productos de Tienda y los guarda en {{api_productos}}.',
+    label: 'Consultar Catálogo o Datos Externos',
+    shortBadge: 'Catálogo / Datos',
+    description: 'Obtiene productos del catálogo o de un servicio externo, organizando imágenes, textos y precios automáticamente.',
+    defaultTitle: 'Consultar Catálogo de Productos',
+    defaultSubtitle: 'Carga productos para mostrarlos al cliente',
+    defaultBody: 'Obtiene la lista de productos disponibles y los prepara para el chat en {{api_productos}}.',
   },
   {
     type: 'action',
     category: 'Lógica y Datos',
-    label: 'Guardar / Devolver Variable o CRM',
-    shortBadge: 'Variable / CRM',
-    description: 'Guarda variables pre-guardadas, devuelve variables al chat, etiqueta o clasifica al cliente en CRM.',
-    defaultTitle: 'Guardar o devolver variable',
-    defaultSubtitle: 'Variables y clasificación CRM',
-    defaultBody: 'Actualiza variables de sesión y clasifica al cliente automáticamente.',
+    label: 'Guardar Dato o Clasificar Cliente',
+    shortBadge: 'Guardar Dato / CRM',
+    description: 'Guarda información del cliente, asigna etiquetas o lo clasifica en tus listas de contactos.',
+    defaultTitle: 'Guardar información del cliente',
+    defaultSubtitle: 'Datos y clasificación de clientes',
+    defaultBody: 'Registra los datos del cliente y lo clasifica automáticamente.',
   },
   {
     type: 'carousel',
     category: 'Ventas y Catálogo',
-    label: 'Carrusel Multi-Red de Productos',
-    shortBadge: 'Carrusel Multi-Red',
-    description: 'Muestra la variable array o catálogo adaptado al formato nativo de Instagram, WhatsApp, Facebook o Web.',
+    label: 'Carrusel de Productos Multi-Red',
+    shortBadge: 'Carrusel Productos',
+    description: 'Muestra tu catálogo de productos adaptado al formato oficial de Instagram, WhatsApp, Facebook o Web.',
     defaultTitle: 'Carrusel de productos',
     defaultSubtitle: 'Adaptado a IG / WA / FB / Web',
     defaultBody: 'Presenta los productos desde {{api_productos}} o Tienda con imagen, precio, valoración y botón Comprar.',
@@ -644,7 +644,7 @@ export const NODE_TYPE_CATALOG: NodeCatalogEntry[] = [
 export interface SystemVariableInfo {
   token: string;
   label: string;
-  category: 'Producto' | 'Sucursales y Negocio' | 'Arrays y API' | 'Cliente y Carrito';
+  category: 'Producto' | 'Sucursales y Negocio' | 'Catálogo y Listas' | 'Cliente y Carrito';
   example: string;
   description?: string;
 }
@@ -669,13 +669,13 @@ export const SYSTEM_VARIABLE_CATALOG: SystemVariableInfo[] = [
   { token: '{{sucursal.maps}}', label: 'Enlace Google Maps de sucursal', category: 'Sucursales y Negocio', example: 'https://maps.google.com/?q=Chacao+Caracas' },
   { token: '{{sucursal.stock}}', label: 'Resumen de stock de la sucursal', category: 'Sucursales y Negocio', example: 'Stock disponible para retiro inmediato' },
   { token: '{{pagos.metodos}}', label: 'Métodos de pago activos', category: 'Sucursales y Negocio', example: 'Pago Móvil, Zelle, Efectivo y Tarjeta' },
-  // Arrays y API
-  { token: '{{api_productos}}', label: 'Variable Array de respuesta API / Tienda', category: 'Arrays y API', example: '[Array de 4 productos mapeados]' },
-  { token: '{{catalogo_items}}', label: 'Variable Array del catálogo activo', category: 'Arrays y API', example: '[Array de productos ordenados por posición]' },
+  // Catálogo y Listas
+  { token: '{{api_productos}}', label: 'Catálogo de productos cargado en el bot', category: 'Catálogo y Listas', example: '[Lista con 4 productos mapeados]' },
+  { token: '{{catalogo_items}}', label: 'Productos del catálogo ordenados por posición', category: 'Catálogo y Listas', example: '[Lista ordenada por posición y valoración]' },
   // Cliente y Carrito
   { token: '{{cliente.nombre}}', label: 'Nombre del cliente', category: 'Cliente y Carrito', example: 'María González' },
-  { token: '{{cliente.categoria}}', label: 'Categoría CRM del cliente', category: 'Cliente y Carrito', example: 'VIP · Ya ha comprado' },
-  { token: '{{cliente.productos_comprados}}', label: 'Array de productos comprados por el cliente', category: 'Cliente y Carrito', example: 'Plan Pro (x1), Impresora Térmica (x2)' },
+  { token: '{{cliente.categoria}}', label: 'Categoría del cliente', category: 'Cliente y Carrito', example: 'VIP · Ya ha comprado' },
+  { token: '{{cliente.productos_comprados}}', label: 'Lista de compras anteriores del cliente', category: 'Cliente y Carrito', example: 'Plan Pro (x1), Impresora Térmica (x2)' },
   { token: '{{ultima_respuesta}}', label: 'Última respuesta escrita por el cliente', category: 'Cliente y Carrito', example: 'Sede Chacao' },
   { token: '{{carrito.cantidad}}', label: 'Cantidad de artículos en carrito', category: 'Cliente y Carrito', example: '2' },
   { token: '{{carrito.total}}', label: 'Monto total del carrito (USD)', category: 'Cliente y Carrito', example: '$84.00' },

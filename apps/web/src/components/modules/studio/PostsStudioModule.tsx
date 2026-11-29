@@ -1,10 +1,9 @@
-// Fecha y hora: 2026-11-29 08:44:00-04:00
-// Módulo Posts Studio: Unifica la creación de Publicaciones con IA, Videos Cortos (Reels con HyperFrames) y Gestión de Colas Programadas en un solo módulo con sub-pestañas
+// Fecha y hora: 2026-11-29 12:28:00-04:00
+// Módulo Posts Studio: Unifica la creación de Publicaciones con IA (Imágenes, Videos Cortos y Carruseles) y Gestión de Colas Programadas en un solo módulo con sub-pestañas
 
 import React, { useState } from 'react';
 import {
   Sparkles,
-  Clapperboard,
   CalendarClock,
   Layers,
 } from 'lucide-react';
@@ -14,10 +13,10 @@ import { QueuesModule } from '@/components/modules/queues/QueuesModule';
 import { useQueueQuery } from '@/hooks/queries/useAppQueries';
 import type { AppSectionId } from '@/layouts/AdaptiveShell';
 
-export type StudioSubTab = 'posts' | 'videos' | 'queues';
+export type StudioSubTab = 'posts' | 'queues';
 
 interface PostsStudioModuleProps {
-  initialTab?: StudioSubTab;
+  initialTab?: 'posts' | 'videos' | 'queues';
   onNavigate?: (section: AppSectionId) => void;
 }
 
@@ -25,7 +24,9 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
   initialTab = 'posts',
   onNavigate,
 }) => {
-  const [activeTab, setActiveTab] = useState<StudioSubTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<StudioSubTab>(
+    initialTab === 'queues' ? 'queues' : 'posts'
+  );
   const { data: queueItems = [] } = useQueueQuery();
 
   const pendingCount = queueItems.filter(
@@ -37,7 +38,7 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
       {/* Barra de Sub-Pestañas Superior de Posts Studio */}
       <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Sub-Pestaña 1: Crear Publicaciones IA */}
+          {/* Sub-Pestaña 1: Crear Publicaciones IA (Imágenes, Videos Cortos y Carruseles) */}
           <button
             type="button"
             onClick={() => setActiveTab('posts')}
@@ -51,21 +52,7 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
             <span>Crear Publicación (IA)</span>
           </button>
 
-          {/* Sub-Pestaña 2: Crear Videos Cortos / Reels */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('videos')}
-            className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
-              activeTab === 'videos'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
-            }`}
-          >
-            <Clapperboard className="w-4 h-4" />
-            <span>Crear Video (Reels)</span>
-          </button>
-
-          {/* Sub-Pestaña 3: Publicaciones Programadas y Colas */}
+          {/* Sub-Pestaña 2: Publicaciones Programadas y Colas */}
           <button
             type="button"
             onClick={() => setActiveTab('queues')}
@@ -89,8 +76,7 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
         <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground">
           <Layers className="w-3.5 h-3.5 text-primary" />
           <span>
-            {activeTab === 'posts' && 'Generador multi-formato con imágenes e IA'}
-            {activeTab === 'videos' && 'Videos verticales 9:16 con HyperFrames'}
+            {activeTab === 'posts' && 'Generador multi-formato de publicaciones, carruseles y videos con IA'}
             {activeTab === 'queues' && 'Flujo de aprobación y sincronización en redes'}
           </span>
         </div>
@@ -99,14 +85,7 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
       {/* Contenido según la sub-pestaña activa */}
       {activeTab === 'posts' && (
         <CreateContentModule
-          initialKind="post"
-          onQueued={() => setActiveTab('queues')}
-        />
-      )}
-
-      {activeTab === 'videos' && (
-        <CreateContentModule
-          initialKind="video"
+          initialKind={initialTab === 'videos' ? 'video' : 'post'}
           onQueued={() => setActiveTab('queues')}
         />
       )}
@@ -114,10 +93,8 @@ export const PostsStudioModule: React.FC<PostsStudioModuleProps> = ({
       {activeTab === 'queues' && (
         <QueuesModule
           onNavigate={(targetSection) => {
-            if (targetSection === 'create') {
+            if (targetSection === 'create' || targetSection === 'videos') {
               setActiveTab('posts');
-            } else if (targetSection === 'videos') {
-              setActiveTab('videos');
             } else if (onNavigate) {
               onNavigate(targetSection);
             }

@@ -48,8 +48,8 @@ export const AuthSecurityLayout: React.FC = () => {
       loginDemo(res.user);
       toast.success(
         res.mode === 'supabase_auth'
-          ? 'Sesión autenticada en Supabase. Canales OAuth e Instagram sincronizados.'
-          : 'Sesión iniciada con persistencia local activa y canales sincronizados.'
+          ? 'Sesión iniciada con éxito. Canales y redes conectados.'
+          : 'Sesión iniciada con éxito y canales sincronizados.'
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
@@ -72,7 +72,7 @@ export const AuthSecurityLayout: React.FC = () => {
           <AIPostsLogo variant="full" size="lg" className="mb-3" />
           <h1 className="text-xl font-bold font-display">Centro Omnicanal de Bots y Ventas</h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Tu sesión, suscripción y conexión oficial con Instagram, WhatsApp y Facebook se mantienen sincronizadas de forma segura en Supabase.
+            Tu sesión, suscripción y conexión oficial con Instagram, WhatsApp y Facebook se mantienen sincronizadas de forma segura y privada.
           </p>
         </div>
 
@@ -132,7 +132,7 @@ export const AuthSecurityLayout: React.FC = () => {
             onClick={() => setIsSignUp((v) => !v)}
             className="text-xs font-semibold text-primary hover:underline cursor-pointer"
           >
-            {isSignUp ? '¿Ya tienes cuenta? Inicia sesión' : '¿Nuevo negocio? Regístrate en Supabase'}
+            {isSignUp ? '¿Ya tienes cuenta? Inicia sesión' : '¿Nuevo negocio? Regístrate aquí'}
           </button>
           <Button variant="secondary" size="sm" onClick={() => loginDemo()}>
             <Sparkles className="w-3.5 h-3.5" />
@@ -140,17 +140,17 @@ export const AuthSecurityLayout: React.FC = () => {
           </Button>
         </div>
 
-        {/* Garantía Legal y Seguridad OAuth Meta + Supabase */}
+        {/* Garantía Legal y Seguridad */}
         <div className="mt-4 pt-3.5 border-t border-border space-y-2 text-[11px] text-muted-foreground">
           <div className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <span>
-              <strong className="text-foreground">Conectividad Instagram y Meta 100% Legal:</strong> Los tokens OAuth se guardan cifrados (AES-256-GCM) en Supabase y se renuevan automáticamente al iniciar sesión sin pedir tu clave de Instagram.
+              <strong className="text-foreground">Conectividad Oficial y Segura:</strong> Tus accesos se guardan con cifrado de nivel bancario y se renuevan automáticamente al iniciar sesión sin pedir tu clave de Instagram.
             </span>
           </div>
           <div className="flex items-center justify-between pt-1">
             <span className="inline-flex items-center gap-1">
-              <Lock className="w-3 h-3 text-primary" /> Supabase Auth PKCE + RLS
+              <Lock className="w-3 h-3 text-primary" /> Conexión Cifrada y Privada
             </span>
             <Badge tone="soft">Vence: {activeSub.currentPeriodEndLabel}</Badge>
           </div>
