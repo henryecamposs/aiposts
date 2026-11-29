@@ -11,6 +11,7 @@ import {
   useReactFlow,
   useNodesState,
   useEdgesState,
+  addEdge,
   type Node,
   type Edge,
   type Connection,
@@ -199,6 +200,8 @@ const FlowCanvasArea: React.FC<FlowCanvasAreaProps> = ({
           onNodeClick={(_e, n) => onNodeClick(n.id)}
           onEdgeClick={(_e, ed) => onEdgeClick(ed.id)}
           onNodeDragStop={onNodeDragStop}
+          connectionLineStyle={{ stroke: 'var(--primary)', strokeWidth: 2.5 }}
+          defaultEdgeOptions={{ animated: true }}
           fitView
           className="w-full h-full"
           style={{ width: '100%', height: '100%' }}
@@ -362,9 +365,14 @@ const FlowsModuleContent: React.FC = () => {
       return flowEdges.map((edge) => {
         const isSelected = edge.id === selectedEdgeId;
         const strokeColor =
-          edge.tone === 'lime' || edge.sourceHandle === 'yes' || edge.sourceHandle === 'on_buy'
+          edge.tone === 'lime' ||
+          edge.sourceHandle === 'yes' ||
+          edge.sourceHandle === 'on_buy' ||
+          edge.sourceHandle === 'success'
             ? 'var(--accent)'
-            : edge.tone === 'destructive' || edge.sourceHandle === 'no'
+            : edge.tone === 'destructive' ||
+                edge.sourceHandle === 'no' ||
+                edge.sourceHandle === 'error'
               ? 'var(--destructive)'
               : 'var(--primary)';
         return {
@@ -381,7 +389,11 @@ const FlowsModuleContent: React.FC = () => {
                 ? 'No'
                 : edge.sourceHandle === 'on_buy'
                   ? 'Comprar'
-                  : undefined),
+                  : edge.sourceHandle === 'success'
+                    ? 'API OK'
+                    : edge.sourceHandle === 'error'
+                      ? 'Error API'
+                      : undefined),
           animated: true,
           selected: isSelected,
           style: {
@@ -445,6 +457,7 @@ const FlowsModuleContent: React.FC = () => {
   }, [
     activeFlow?.id,
     activeFlow?.nodes.length,
+    activeFlow?.edges.length,
     selectedNodeId,
     buildRfEdges,
     isMobile,
@@ -473,6 +486,18 @@ const FlowsModuleContent: React.FC = () => {
       if (!activeFlow || !connection.source || !connection.target) return;
       if (connection.source === connection.target) return;
 
+      // Evitar conexiones duplicadas idénticas entre los mismos handles
+      const exists = activeFlow.edges.some(
+        (e) =>
+          e.source === connection.source &&
+          e.target === connection.target &&
+          (e.sourceHandle ?? 'out') === (connection.sourceHandle ?? 'out')
+      );
+      if (exists) {
+        toast.info('Esta conexión ya existe.');
+        return;
+      }
+
       const handle = connection.sourceHandle ?? 'out';
       const defaultLabel =
         handle === 'yes'
@@ -487,29 +512,58 @@ const FlowsModuleContent: React.FC = () => {
                   ? 'Error API'
                   : undefined;
 
+      const edgeId = `edge-${connection.source}-${connection.target}-${Date.now().toString(36)}`;
+      const tone =
+        handle === 'yes' || handle === 'on_buy' || handle === 'success'
+          ? 'lime'
+          : handle === 'no' || handle === 'error'
+            ? 'destructive'
+            : 'primary';
+
       const newEdge: FlowEdge = {
-        id: `edge-${connection.source}-${connection.target}-${Date.now()}`,
+        id: edgeId,
         source: connection.source,
         target: connection.target,
         sourceHandle: handle,
         targetHandle: connection.targetHandle ?? undefined,
         label: defaultLabel,
-        tone:
-          handle === 'yes' || handle === 'on_buy' || handle === 'success'
-            ? 'lime'
-            : handle === 'no' || handle === 'error'
-              ? 'destructive'
-              : 'primary',
+        tone,
       };
 
+      const strokeColor =
+        tone === 'lime'
+          ? 'var(--accent)'
+          : tone === 'destructive'
+            ? 'var(--destructive)'
+            : 'var(--primary)';
+
+      const rfEdge: Edge = {
+        id: edgeId,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: connection.sourceHandle ?? undefined,
+        targetHandle: connection.targetHandle ?? undefined,
+        label: defaultLabel,
+        animated: true,
+        style: {
+          stroke: strokeColor,
+          strokeWidth: 2.2,
+        },
+      };
+
+      // 1. Inmediatamente actualizar la lista de conexiones en React Flow
+      setEdges((eds) => addEdge(rfEdge, eds));
+
+      // 2. Actualizar el bot en el estado local y persistir
       const nextFlow: AutomationFlow = {
         ...activeFlow,
         edges: [...activeFlow.edges, newEdge],
       };
+      setDraftFlow(nextFlow);
       void persistDraftFlow(nextFlow, true);
       toast.success('Conexión agregada al bot.');
     },
-    [activeFlow, persistDraftFlow]
+    [activeFlow, persistDraftFlow, setEdges]
   );
 
   // Eliminar conexión
@@ -520,6 +574,8 @@ const FlowsModuleContent: React.FC = () => {
       edges: activeFlow.edges.filter((e) => e.id !== edgeId),
     };
     setSelectedEdgeId(null);
+    setEdges((eds) => eds.filter((e) => e.id !== edgeId));
+    setDraftFlow(nextFlow);
     void persistDraftFlow(nextFlow, true);
     toast.success('Conexión eliminada.');
   };
@@ -593,6 +649,10 @@ const FlowsModuleContent: React.FC = () => {
       setDraftFlow(nextFlow);
       setSelectedNodeId(newId);
       setSelectedEdgeId(null);
+      if (autoEdge) {
+        const autoRfEdge = buildRfEdges([autoEdge])[0];
+        if (autoRfEdge) setEdges((eds) => addEdge(autoRfEdge, eds));
+      }
       void persistDraftFlow(nextFlow, true);
 
       // 2. ¡ABRIR AUTOMÁTICAMENTE EL MODAL DE CONFIGURACIÓN DEL NODO!
@@ -646,6 +706,9 @@ const FlowsModuleContent: React.FC = () => {
       setIsConfigModalOpen(false);
       setConfigModalNode(null);
     }
+    setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+    setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+    setDraftFlow(nextFlow);
     void persistDraftFlow(nextFlow, true);
     toast.success('Nodo eliminado del lienzo.');
   };
@@ -1203,10 +1266,16 @@ const FlowsModuleContent: React.FC = () => {
                 <Input
                   value={selectedEdge.label ?? ''}
                   onChange={(e) => {
+                    const newLabel = e.target.value;
                     const nextEdges = activeFlow.edges.map((ed) =>
-                      ed.id === selectedEdge.id ? { ...ed, label: e.target.value } : ed
+                      ed.id === selectedEdge.id ? { ...ed, label: newLabel } : ed
                     );
                     setDraftFlow({ ...activeFlow, edges: nextEdges });
+                    setEdges((eds) =>
+                      eds.map((ed) =>
+                        ed.id === selectedEdge.id ? { ...ed, label: newLabel } : ed
+                      )
+                    );
                   }}
                   placeholder="Etiqueta (ej. Sí / No / Comprar)"
                   className="h-8 w-44 text-xs"
@@ -1270,8 +1339,8 @@ const FlowsModuleContent: React.FC = () => {
             /* VISTA DESKTOP: Barra Lateral de Nodos + Lienzo React Flow Robusto */
             <div className="space-y-4">
               <div className="flex items-stretch gap-4">
-                {/* Barra lateral de nodos con Drag & Drop y Clic directo */}
-                <BotNodePalette onAddNode={(type) => handleAddNode(type)} />
+                {/* Barra lateral de nodos con Drag & Drop y Clic directo (Inicia contraída por defecto al cargar cada bot) */}
+                <BotNodePalette key={activeFlow.id} onAddNode={(type) => handleAddNode(type)} />
 
                 {/* Lienzo React Flow Expandido con renderizado verificado */}
                 <FlowCanvasArea

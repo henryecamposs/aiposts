@@ -121,7 +121,7 @@ export function BotNodeCard({
         <Handle
           type="target"
           position={Position.Left}
-          className="!bg-primary !w-3 !h-3 !border-2 !border-card"
+          className="!bg-primary !w-3.5 !h-3.5 !border-2 !border-card hover:scale-125 transition-transform shadow-xs"
         />
       )}
 
@@ -258,14 +258,14 @@ export function BotNodeCard({
             type="source"
             position={Position.Right}
             style={{ top: '45%' }}
-            className="!bg-accent !w-3.5 !h-3.5 !border-2 !border-card"
+            className="!bg-accent !w-3.5 !h-3.5 !border-2 !border-card hover:scale-125 transition-transform shadow-xs"
           />
           <Handle
             id="error"
             type="source"
             position={Position.Right}
             style={{ top: '78%' }}
-            className="!bg-destructive !w-3 !h-3 !border-2 !border-card"
+            className="!bg-destructive !w-3.5 !h-3.5 !border-2 !border-card hover:scale-125 transition-transform shadow-xs"
           />
         </>
       ) : isCommerceCard ? (

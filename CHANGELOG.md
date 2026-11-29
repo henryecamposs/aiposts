@@ -27,12 +27,15 @@ Todos los cambios notables del proyecto **AIPosts** se registran aquí siguiendo
   - Migración automática y versionada hacia Supabase.
 
 ### Modificado
+- **Barra de Nodos Contraída por Defecto (`BotNodePalette.tsx`):** La paleta lateral de nodos ahora inicia contraída de forma predeterminada (`w-12`) al cargar cualquier bot (`key={activeFlow.id}`), maximizando el espacio visible del lienzo desde el primer instante.
+- **Sidebar Principal sin Alto Fijo (`AdaptiveShell.tsx`):** Reemplazada la clase rígida `h-screen` por `self-stretch min-h-screen` con pie sticky (`sticky bottom-0 bg-card`), asegurando que el sidebar principal de navegación se extienda de forma continua hasta el final absoluto de la página sin dejar espacios vacíos al pie.
 - **Lienzo React Flow Determínico:** Migrado a arquitectura oficial `useNodesState` + `useEdgesState` con `onNodeDragStop` y `ReactFlowProvider` permanente para prevenir desincronización de coordenadas.
 - **Barra Lateral de Nodos (`BotNodePalette.tsx`):** Altura completa de `h-[640px] xl:h-[680px]` con `items-stretch` para eliminar el espacio vacío inferior respecto al lienzo.
 - **Navegación Superior:** Selector de bots en dropdown con botones de acción directa (`Chat`, `Editar`, `Eliminar`, `Activo/Pausa`, `Duplicar`, `Guardar Bot`).
 - **Simulador en Slide-Over:** Panel deslizante accesible mediante el botón `Chat` con botón de cierre explícito `X` y backdrop.
 
 ### Corregido
+- **Renderizado Instantáneo de Conexiones entre Nodos en el Lienzo:** Corregido el fallo donde `handleConnect` actualizaba el estado persistente pero no despachaba la actualización síncrona a `useEdgesState` (`addEdge`), impidiendo que la línea visual se dibujara en el canvas tras el toast. Se agregó `activeFlow?.edges.length` a las dependencias y se sincronizó `setEdges` de inmediato con estilos de línea animados y handles interactivos.
 - **Doble Scroll en Modal de Configuración:** Eliminado el contenedor interno `max-h-[75vh] overflow-y-auto` que generaba dos barras de scroll paralelas.
 - **Controles de Zoom y Centrado en Modo Dark:** Resuelto el fondo blanco e iconos invisibles en los controles de `@xyflow/react`.
 - **Eliminación Segura de Bots:** Validación que exige tipear el nombre exacto del bot antes de permitir la eliminación física.

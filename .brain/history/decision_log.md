@@ -53,6 +53,13 @@
      - En Variables Globales del Sistema: agregar botón Ver para inspeccionar tokens, categoría, ejemplo de valor inyectado e instrucciones de uso contextual.
 - **Motivo:** Máxima ergonomía visual y usabilidad en la administración de variables y nodos de bots estilo ManyChat.
 
+## ADR-014 — Paleta Contraída por Defecto, Sidebar sin Alto Fijo y Sincronización Síncrona de Conexiones (`2026-11-29 11:15:00-04:00`)
+- **Decisión:**
+  1. **Paleta de Nodos Contraída por Defecto:** Configurar `collapsed = true` (`w-12`) al cargar cualquier bot e incorporar `key={activeFlow.id}` para resetear su estado al cambiar de flujo, maximizando la superficie de trabajo del lienzo.
+  2. **Sidebar Principal Elástico sin Alto Rígido:** Sustituir `h-screen` por `self-stretch min-h-screen` con pie `sticky bottom-0 bg-card` en `AdaptiveShell.tsx`, permitiendo que el sidebar abarque la altura completa del documento sin cortes inferiores.
+  3. **Sincronización Inmediata de Aristas en React Flow:** Despachar `addEdge(rfEdge, eds)` síncronamente dentro de `handleConnect` e incorporar `activeFlow?.edges.length` al array de dependencias del efecto de lienzo, resolviendo la discrepancia entre el toast de éxito y el renderizado visual de la línea.
+- **Motivo:** Corregir la usabilidad del lienzo visual y la coherencia del layout responsive.
+
 
 
 

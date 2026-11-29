@@ -35,7 +35,7 @@ export const BotNodePalette: React.FC<BotNodePaletteProps> = ({
   onAddNode,
   className = '',
 }) => {
-  const [collapsed, setCollapsed] = useState<boolean>(false);
+  const [collapsed, setCollapsed] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 

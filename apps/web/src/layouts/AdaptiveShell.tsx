@@ -302,10 +302,10 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
 
   /* ======================= MODO WEB DESKTOP (/) ======================= */
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
+    <div className="min-h-screen bg-background text-foreground flex items-stretch">
       <aside
         className={cn(
-          'sticky top-0 h-screen bg-card border-r border-border flex flex-col transition-all duration-200 shrink-0 z-30',
+          'self-stretch min-h-screen bg-card border-r border-border flex flex-col transition-all duration-200 shrink-0 z-30',
           sidebarCollapsed ? 'w-[76px]' : 'w-[244px]'
         )}
       >
@@ -371,7 +371,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           })}
         </nav>
 
-        <div className="p-3 border-t border-border flex flex-col gap-1.5">
+        <div className="p-3 border-t border-border flex flex-col gap-1.5 sticky bottom-0 bg-card z-10">
           {sidebarCollapsed && (
             <Button variant="ghost" size="icon" className="mx-auto" onClick={toggleSidebar} aria-label="Expandir menú">
               <PanelLeftOpen className="w-4 h-4" />
