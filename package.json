@@ -11,6 +11,9 @@
     "build": "npm run build --workspace=@aiposts/web",
     "typecheck": "npm run typecheck --workspace=@aiposts/core && npm run typecheck --workspace=@aiposts/web",
     "lint": "npx oxlint packages/core/src apps/web/src",
-    "test": "npm run test --workspace=@aiposts/core"
+    "test": "npm run test --workspace=@aiposts/core",
+    "db:migrate": "node scripts/20261129_075945_auto_migrate_database.mjs",
+    "db:migrate:dry": "node scripts/20261129_075945_auto_migrate_database.mjs --dry-run",
+    "db:migrate:force": "node scripts/20261129_075945_auto_migrate_database.mjs --force"
   }
 }

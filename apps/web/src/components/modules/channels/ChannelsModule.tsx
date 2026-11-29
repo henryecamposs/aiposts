@@ -36,6 +36,7 @@ import {
 } from '@aiposts/core';
 import { Badge, Button, Card, ChannelBadge, Input, ModalDialog } from '@/components/ui/Primitives';
 import { QrCodeSvg } from '@/components/ui/QrCodeSvg';
+import { WebWidgetConfigurator } from './WebWidgetConfigurator';
 import {
   useChannelsQuery,
   useConnectChannelWithProviderMutation,
@@ -393,6 +394,9 @@ export const ChannelsModule: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Configurador del Botón / Widget para Sitios Web (Bot + Carrito + WhatsApp/IG/FB) */}
+      <WebWidgetConfigurator />
 
       {/* Enlaces mágicos recientes */}
       {onboardingLinks.length > 0 && (

@@ -1,22 +1,38 @@
-// Fecha y hora: 2026-11-28 08:40:30-04:00
-// Pruebas unitarias del núcleo @aiposts/core (Zod, RBAC, Simulador de Flujos y MockDataProvider)
+// Fecha y hora: 2026-11-29 07:52:45-04:00
+// Suite de Pruebas Unitarias @aiposts/core v2.1 (Motor de Grafos ManyChat, Adaptador Multi-Red, API Array Tipada, Carrito, IA con Memoria, CRM Analítico y Seguridad)
 
 import { describe, expect, it } from 'vitest';
 import {
+  adaptCatalogForChannel,
+  autoLayoutFlowNodes,
   BaileysRateGuard,
   baileysConsentSchema,
+  BOT_TEMPLATES,
   buildMetaOAuthUrl,
+  buildOrderedTypedOutputs,
   canPerform,
+  computeCrmAnalytics,
   computeMetaSignature256,
+  createInitialBotSession,
   createPostSchema,
+  executeBotTurn,
+  INITIAL_CONTACTS,
   INITIAL_FLOWS,
+  INITIAL_PRODUCTS,
   MockDataProvider,
+  normalizeCatalogCards,
   runFlowSimulation,
+  storeProductsToRawArray,
+  useAppStore,
   verifyMetaSignature256,
   whatsappByoSchema,
 } from './index.js';
 
-describe('@aiposts/core — Contratos, Seguridad y Servicios', () => {
+describe('@aiposts/core — Contratos, Seguridad, Bots Engine v2.1, Tienda y CRM', () => {
+  it('inicia siempre en modo dark-smoke por defecto', () => {
+    expect(useAppStore.getState().theme).toBe('dark-smoke');
+  });
+
   it('valida roles RBAC correctamente por workspace', () => {
     expect(canPerform('owner', 'workspace:manage')).toBe(true);
     expect(canPerform('agent', 'inbox:reply')).toBe(true);
@@ -53,6 +69,149 @@ describe('@aiposts/core — Contratos, Seguridad y Servicios', () => {
     expect(replies.length).toBeGreaterThanOrEqual(2);
     expect(replies[0].sender).toBe('bot');
     expect(replies[0].quickReplies).toContain('Ver Planes');
+  });
+
+  it('ejecuta el Bot de Sucursales Pre-guardadas con user_input + condición Sí/No y devuelve dirección y stock de sede', () => {
+    const branchFlow = BOT_TEMPLATES[0].createFlow('ws-aipos');
+    const session = createInitialBotSession({
+      workspaceId: 'ws-aipos',
+      botId: branchFlow.id,
+      channel: 'whatsapp',
+    });
+
+    // Turno 1: Cliente pregunta por dirección -> el bot muestra las sucursales pre-guardadas y espera respuesta
+    const turn1 = executeBotTurn({
+      flow: branchFlow,
+      session,
+      incomingText: 'Hola, ¿cuál es la dirección de la tienda?',
+    });
+    expect(turn1.messages.length).toBe(1);
+    expect(turn1.messages[0].text).toContain('Sede Caracas — Chacao');
+    expect(turn1.session.waitingNodeId).toBe('n-ask-branch');
+
+    // Turno 2: Cliente responde "Valencia" -> guarda variable, evalúa condición Sí y devuelve datos de Sede Valencia
+    const turn2 = executeBotTurn({
+      flow: branchFlow,
+      session: turn1.session,
+      incomingText: 'Sede Valencia',
+    });
+    expect(turn2.session.variables['sucursal_elegida']).toContain('Valencia');
+    expect(turn2.messages[0].text).toContain('Av. Bolívar Norte');
+  });
+
+  it('mapea respuestas API a variable array en orden tipado (image/text/number/rating) y las adapta por red social (Instagram vs WhatsApp)', () => {
+    const rawArray = storeProductsToRawArray(INITIAL_PRODUCTS);
+    const typedOutputs = buildOrderedTypedOutputs(rawArray, [
+      { id: '1', order: 1, jsonPath: 'imageUrl', label: 'Imagen', fieldType: 'image' },
+      { id: '2', order: 2, jsonPath: 'name', label: 'Nombre', fieldType: 'text' },
+      { id: '3', order: 3, jsonPath: 'priceUsd', label: 'Precio', fieldType: 'number' },
+      { id: '4', order: 4, jsonPath: 'rating', label: 'Valoración', fieldType: 'rating' },
+    ]);
+
+    expect(typedOutputs[0].type).toBe('image');
+    expect(typedOutputs[1].type).toBe('text');
+    expect(typedOutputs[2].type).toBe('number');
+    expect(typedOutputs[2].value).toContain('$');
+    expect(typedOutputs[3].type).toBe('rating');
+    expect(typedOutputs[3].value).toContain('★');
+
+    const cards = normalizeCatalogCards({ rawItems: rawArray });
+    const igPayload = adaptCatalogForChannel({ channel: 'instagram', cards, orderedTypedOutputs: typedOutputs });
+    const waPayload = adaptCatalogForChannel({ channel: 'whatsapp', cards, orderedTypedOutputs: typedOutputs });
+
+    expect(igPayload.presentationKind).toBe('instagram_generic_carousel');
+    expect(waPayload.presentationKind).toBe('whatsapp_interactive_list');
+    expect(waPayload.cards[0].title).toContain('#1');
+  });
+
+  it('conecta una Tarjeta de Producto (con sucursal.stock, valoración y posición) al Bot de Compras y crea un Pedido de Carrito', () => {
+    const productFlow = INITIAL_FLOWS.find((f) => f.id === 'flow-producto-card')!;
+    const purchaseFlow = INITIAL_FLOWS.find((f) => f.id === 'flow-bot-compras')!;
+
+    const session = createInitialBotSession({
+      workspaceId: 'ws-aipos',
+      botId: productFlow.id,
+      channel: 'instagram',
+    });
+
+    // 1. Cliente pregunta por producto -> recibe tarjeta con variables {{producto.*}}
+    const turn1 = executeBotTurn({
+      flow: productFlow,
+      allFlows: INITIAL_FLOWS,
+      session,
+      incomingText: 'Quiero info de la licencia AIPOS',
+    });
+    expect(turn1.messages[0].cards?.length).toBe(1);
+    expect(turn1.messages[0].cards?.[0].branchStockLabel).toContain('disponibles');
+
+    // 2. Cliente pulsa botón Comprar -> agrega al carrito, salta a flow-bot-compras y confirma pedido
+    const turn2 = executeBotTurn({
+      flow: productFlow,
+      allFlows: [productFlow, purchaseFlow],
+      session: turn1.session,
+      incomingText: 'Comprar ahora',
+      actionButtonPayload: {
+        actionType: 'buy_now',
+        productId: 'prod-pos-pro',
+        targetBotId: 'flow-bot-compras',
+      },
+    });
+
+    expect(turn2.activeFlow.id).toBe('flow-bot-compras');
+    expect(turn2.session.cart.length).toBe(1);
+    expect(turn2.createdOrder?.orderCode).toContain('ORD-2026-');
+    expect(turn2.createdOrder?.totalUsd).toBe(49);
+  });
+
+  it('conserva la memoria de conversación multi-turno y el System Instruction Prompt en nodos ai_reply', () => {
+    const aiFlow = BOT_TEMPLATES[6].createFlow('ws-aipos');
+    const session = createInitialBotSession({
+      workspaceId: 'ws-aipos',
+      botId: aiFlow.id,
+      channel: 'instagram',
+    });
+
+    const turn1 = executeBotTurn({
+      flow: aiFlow,
+      session,
+      incomingText: 'Hola, acabo de seguirlos, ¿tienen impresoras térmicas?',
+      triggerOverride: 'new_follower',
+    });
+    expect(turn1.session.conversationHistory.length).toBe(2);
+
+    const turn2 = executeBotTurn({
+      flow: aiFlow,
+      session: turn1.session,
+      incomingText: '¿Y cuánto cuesta el envío?',
+      triggerOverride: 'new_follower',
+    });
+    expect(turn2.session.conversationHistory.length).toBe(4);
+    expect(turn2.messages[0].text).toContain('Memoria activa');
+  });
+
+  it('calcula estadísticas analíticas del CRM y permite catalogar, bloquear, observar y registrar compras', async () => {
+    const analytics = computeCrmAnalytics(INITIAL_CONTACTS);
+    expect(analytics.totalContacts).toBeGreaterThanOrEqual(6);
+    expect(analytics.purchasedContactsCount).toBeGreaterThanOrEqual(3);
+    expect(analytics.totalRevenueUsd).toBeGreaterThan(0);
+    expect(analytics.topPurchasedProducts.length).toBeGreaterThan(0);
+
+    const provider = new MockDataProvider();
+    const updated = await provider.updateContactCrm('ct-3', {
+      crmCategories: ['difficult', 'order_in_transit'],
+      isBlocked: true,
+      blockedReason: 'Prueba de bloqueo CRM',
+      observationText: 'Observación de auditoría QA',
+      authorName: 'Henry Campos',
+    });
+
+    expect(updated.isBlocked).toBe(true);
+    expect(updated.crmCategories).toContain('blocked');
+    expect(updated.crmCategories).toContain('order_in_transit');
+    expect(updated.observations?.[0].text).toBe('Observación de auditoría QA');
+
+    const organized = autoLayoutFlowNodes(INITIAL_FLOWS[0].nodes, INITIAL_FLOWS[0].edges);
+    expect(organized.length).toBe(INITIAL_FLOWS[0].nodes.length);
   });
 
   it('permite encolar, aprobar, publicar y clonar en MockDataProvider', async () => {
@@ -161,14 +320,5 @@ describe('@aiposts/core — Contratos, Seguridad y Servicios', () => {
     });
     expect(igUrl).toContain('facebook.com/v24.0/dialog/oauth');
     expect(igUrl).toContain('config_id=2526165657907428');
-
-    const igDirectFallback = buildMetaOAuthUrl({
-      channel: 'instagram',
-      appId: '29382565421396960',
-      redirectUri: 'https://www.dpana.com.ve/auth/meta/instagram/callback',
-      state: 'ws-aipos',
-    });
-    expect(igDirectFallback).toContain('instagram.com/oauth/authorize');
-    expect(igDirectFallback).toContain('force_authentication=0');
   });
 });

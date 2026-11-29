@@ -9,9 +9,9 @@ import { AdaptiveShell, type AppSectionId } from '@/layouts/AdaptiveShell';
 import { AuthSecurityLayout } from '@/layouts/AuthSecurityLayout';
 import { DashboardModule } from '@/components/modules/dashboard/DashboardModule';
 import { FlowsModule } from '@/components/modules/flows/FlowsModule';
+import { StoreModule } from '@/components/modules/store/StoreModule';
 import { InboxModule } from '@/components/modules/inbox/InboxModule';
-import { CreateContentModule } from '@/components/modules/create/CreateContentModule';
-import { QueuesModule } from '@/components/modules/queues/QueuesModule';
+import { PostsStudioModule } from '@/components/modules/studio/PostsStudioModule';
 import { ContactsModule } from '@/components/modules/contacts/ContactsModule';
 import { ChannelsModule } from '@/components/modules/channels/ChannelsModule';
 import { MagicConnectPage } from '@/components/modules/channels/MagicConnectPage';
@@ -88,14 +88,20 @@ const AppWorkspace: React.FC = () => {
     <AdaptiveShell activeSection={activeSection} onNavigate={setActiveSection}>
       {activeSection === 'dashboard' && <DashboardModule onNavigate={setActiveSection} />}
       {activeSection === 'flows' && <FlowsModule />}
+      {activeSection === 'store' && <StoreModule />}
       {activeSection === 'inbox' && <InboxModule />}
+      {activeSection === 'posts_studio' && (
+        <PostsStudioModule onNavigate={setActiveSection} />
+      )}
       {activeSection === 'create' && (
-        <CreateContentModule initialKind="post" onQueued={() => setActiveSection('queues')} />
+        <PostsStudioModule initialTab="posts" onNavigate={setActiveSection} />
       )}
       {activeSection === 'videos' && (
-        <CreateContentModule initialKind="video" onQueued={() => setActiveSection('queues')} />
+        <PostsStudioModule initialTab="videos" onNavigate={setActiveSection} />
       )}
-      {activeSection === 'queues' && <QueuesModule onNavigate={setActiveSection} />}
+      {activeSection === 'queues' && (
+        <PostsStudioModule initialTab="queues" onNavigate={setActiveSection} />
+      )}
       {activeSection === 'contacts' && <ContactsModule onOpenChat={() => setActiveSection('inbox')} />}
       {activeSection === 'channels' && <ChannelsModule />}
       {activeSection === 'settings' && <SettingsModule />}

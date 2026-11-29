@@ -20,8 +20,8 @@ export function getEnvDefaults(): {
   const defaultDataSource: DataSourceMode =
     rawSource === 'supabase' || rawSource === 'linveo' ? rawSource : 'mock';
   const allowDataSwitch = String(import.meta.env.VITE_ALLOW_DATA_SWITCH ?? 'true') === 'true';
-  const rawTheme = String(import.meta.env.VITE_DEFAULT_THEME ?? 'light-smoke');
-  const defaultTheme = rawTheme === 'dark-smoke' ? 'dark-smoke' : 'light-smoke';
+  const rawTheme = String(import.meta.env.VITE_DEFAULT_THEME ?? 'dark-smoke');
+  const defaultTheme = rawTheme === 'light-smoke' ? 'light-smoke' : 'dark-smoke';
   return { defaultDataSource, allowDataSwitch, defaultTheme };
 }
 

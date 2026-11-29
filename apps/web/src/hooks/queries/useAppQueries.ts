@@ -1,15 +1,22 @@
-// Fecha y hora: 2026-11-28 08:43:30-04:00
-// Hooks TanStack Query para sincronización reactiva de datos por Workspace
+// Fecha y hora: 2026-11-29 07:35:30-04:00
+// Hooks TanStack Query para sincronización reactiva de Bots, Tienda, CRM, Widget Web, Suscripciones y Redes
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useAppStore,
   type AutomationFlow,
+  type BotVariable,
   type ConnectChannelInput,
   type Contact,
+  type PaymentMethodConfig,
   type PublishQueueItem,
   type QueueBucket,
   type SocialChannelType,
+  type StoreBranch,
+  type StoreOrder,
+  type StoreProduct,
+  type UpdateContactCrmPatch,
+  type WebWidgetConfig,
 } from '@aiposts/core';
 import { getDataProvider } from '@/services/data-client';
 
@@ -18,6 +25,15 @@ export function useWorkspacesQuery() {
   return useQuery({
     queryKey: ['workspaces', dataSource],
     queryFn: () => getDataProvider().listWorkspaces(),
+  });
+}
+
+export function useSubscriptionQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['subscription', workspaceId, dataSource],
+    queryFn: () => getDataProvider().getSubscription(workspaceId),
   });
 }
 
@@ -130,6 +146,199 @@ export function useSaveFlowMutation() {
   });
 }
 
+export function useDeleteFlowMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (flowId: string) => getDataProvider().deleteFlow(flowId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['flows'] }),
+  });
+}
+
+export function useDuplicateFlowMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (flowId: string) => getDataProvider().duplicateFlow(flowId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['flows'] }),
+  });
+}
+
+export function useBotVariablesQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['bot-variables', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listBotVariables(workspaceId),
+  });
+}
+
+export function useSaveBotVariableMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (variable: BotVariable) => getDataProvider().saveBotVariable(variable),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['bot-variables'] }),
+  });
+}
+
+export function useDeleteBotVariableMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => getDataProvider().deleteBotVariable(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['bot-variables'] }),
+  });
+}
+
+export function useProductsQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['products', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listProducts(workspaceId),
+  });
+}
+
+export function useSaveProductMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (product: StoreProduct) => getDataProvider().saveProduct(product),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+  });
+}
+
+export function useDeleteProductMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => getDataProvider().deleteProduct(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+  });
+}
+
+export function useImportProductsFromApiMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: (items: Array<Omit<StoreProduct, 'id' | 'workspaceId'>>) =>
+      getDataProvider().importProductsFromApi(workspaceId, items),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+  });
+}
+
+export function useBranchesQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['branches', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listBranches(workspaceId),
+  });
+}
+
+export function useSaveBranchMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (branch: StoreBranch) => getDataProvider().saveBranch(branch),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['branches'] }),
+  });
+}
+
+export function useDeleteBranchMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => getDataProvider().deleteBranch(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['branches'] }),
+  });
+}
+
+export function usePaymentMethodsQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['payment-methods', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listPaymentMethods(workspaceId),
+  });
+}
+
+export function useSavePaymentMethodMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (method: PaymentMethodConfig) => getDataProvider().savePaymentMethod(method),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods'] }),
+  });
+}
+
+export function useDeletePaymentMethodMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => getDataProvider().deletePaymentMethod(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods'] }),
+  });
+}
+
+export function useOrdersQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['orders', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listOrders(workspaceId),
+  });
+}
+
+export function useCreateOrderMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (order: Omit<StoreOrder, 'id'>) => getDataProvider().createOrder(order),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['contacts'] });
+    },
+  });
+}
+
+export function useUpdateOrderStatusMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, status }: { orderId: string; status: StoreOrder['status'] }) =>
+      getDataProvider().updateOrderStatus(orderId, status),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['orders'] }),
+  });
+}
+
+export function useWebWidgetsQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['web-widgets', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listWebWidgets(workspaceId),
+  });
+}
+
+export function useSaveWebWidgetMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (widget: WebWidgetConfig) => getDataProvider().saveWebWidget(widget),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['web-widgets'] }),
+  });
+}
+
+export function useAgentsQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['agents', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listAgents(workspaceId),
+  });
+}
+
+export function useAssignAgentMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: {
+      conversationId: string;
+      agentId: string;
+      department: 'ventas' | 'soporte' | 'pedidos';
+    }) => getDataProvider().assignConversationAgent(params.conversationId, params.agentId, params.department),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
+  });
+}
+
 export function useConversationsQuery(channel: SocialChannelType | 'all' = 'all') {
   const workspaceId = useAppStore((s) => s.activeWorkspaceId);
   const dataSource = useAppStore((s) => s.dataSource);
@@ -191,6 +400,18 @@ export function useAddTagMutation() {
   return useMutation({
     mutationFn: ({ contactId, tag }: { contactId: string; tag: string }) =>
       getDataProvider().addTagToContact(contactId, tag),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contacts'] });
+      qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
+  });
+}
+
+export function useUpdateContactCrmMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contactId, patch }: { contactId: string; patch: UpdateContactCrmPatch }) =>
+      getDataProvider().updateContactCrm(contactId, patch),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['conversations'] });

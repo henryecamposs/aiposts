@@ -30,7 +30,7 @@ export interface AppClientState {
 const THEME_STORAGE_KEY = 'aiposts_theme_v1';
 
 export const useAppStore = create<AppClientState>((set, get) => ({
-  theme: 'light-smoke',
+  theme: 'dark-smoke',
   dataSource: 'mock',
   allowDataSwitch: true,
   isAuthenticated: true, // Inicia directo en el panel demo; permite cerrar sesión para ver la pantalla de acceso
@@ -55,7 +55,7 @@ export const useAppStore = create<AppClientState>((set, get) => ({
   initEnvConfig: ({ defaultTheme, defaultDataSource, allowDataSwitch }) => {
     const savedTheme = getPlatformStorage().getItem(THEME_STORAGE_KEY) as ThemeMode | null;
     set({
-      theme: savedTheme === 'dark-smoke' || savedTheme === 'light-smoke' ? savedTheme : (defaultTheme ?? 'light-smoke'),
+      theme: savedTheme === 'dark-smoke' || savedTheme === 'light-smoke' ? savedTheme : (defaultTheme ?? 'dark-smoke'),
       dataSource: defaultDataSource ?? 'mock',
       allowDataSwitch: allowDataSwitch ?? false,
     });

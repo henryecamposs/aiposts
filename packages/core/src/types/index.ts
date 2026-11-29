@@ -1,4 +1,4 @@
-// Fecha y hora: 2026-11-28 08:36:00-04:00
+// Fecha y hora: 2026-11-29 07:27:30-04:00
 // Contratos TypeScript compartidos (100% agnósticos al DOM — compatibles con Web y Expo React Native)
 
 export type DataSourceMode = 'mock' | 'supabase' | 'linveo';
@@ -8,6 +8,30 @@ export type SocialChannelType = 'instagram' | 'facebook' | 'whatsapp' | 'tiktok'
 export type PriorityTier = 'urgent_1m' | 'immediate_5m' | 'scheduled_5h';
 export type QueueBucket = 'urgent' | 'immediate' | 'scheduled' | 'repository' | 'history';
 export type ApprovalStatus = 'approved' | 'pending_review' | 'paused';
+
+export * from './bots-commerce.js';
+
+import type {
+  ActionNodeConfig,
+  AiReplyConfig,
+  ApiRequestConfig,
+  AssignAgentConfig,
+  BotChannelType,
+  BotInteractiveCard,
+  BotTriggerType,
+  CarouselConfig,
+  CartCheckoutConfig,
+  ChannelAdaptedPayload,
+  ConditionRule,
+  ContactCrmCategory,
+  ContactObservation,
+  FlowNodeType,
+  NodeButtonItem,
+  ProductCardConfig,
+  PurchasedProductRecord,
+  TriggerNodeConfig,
+  UserInputConfig,
+} from './bots-commerce.js';
 
 export interface AppUser {
   id: string;
@@ -52,9 +76,9 @@ export interface ConnectedChannel {
   riskLevel?: ConnectionRiskLevel;
   coexistenceEnabled?: boolean;
   webhookSubscribed?: boolean;
+  tokenExpiresAtIso?: string;
+  tokenStatus?: 'valid' | 'expiring_soon' | 'expired';
 }
-
-export type FlowNodeType = 'trigger' | 'message' | 'ai_reply' | 'condition' | 'delay' | 'action_tag';
 
 export interface FlowNode {
   id: string;
@@ -64,16 +88,38 @@ export interface FlowNode {
   title: string;
   subtitle: string;
   body: string;
+  mediaUrl?: string;
+  buttons?: NodeButtonItem[];
   quickReplies?: string[];
   delayLabel?: string;
   tagToAdd?: string;
+  triggerConfig?: TriggerNodeConfig;
+  conditionConfig?: {
+    logic: 'AND' | 'OR';
+    rules: ConditionRule[];
+  };
+  userInputConfig?: UserInputConfig;
+  apiConfig?: ApiRequestConfig;
+  carouselConfig?: CarouselConfig;
+  productCardConfig?: ProductCardConfig;
+  aiConfig?: AiReplyConfig;
+  cartConfig?: CartCheckoutConfig;
+  gotoBotConfig?: {
+    targetBotId: string;
+    targetBotName?: string;
+  };
+  assignAgentConfig?: AssignAgentConfig;
+  actionConfig?: ActionNodeConfig;
 }
 
 export interface FlowEdge {
   id: string;
   source: string;
   target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
   label?: string;
+  tone?: 'primary' | 'lime' | 'destructive' | 'muted';
 }
 
 export interface AutomationFlow {
@@ -81,9 +127,13 @@ export interface AutomationFlow {
   workspaceId: string;
   name: string;
   description: string;
+  category?: 'ventas' | 'whatsapp' | 'interaccion' | 'api_ia' | 'soporte';
   channels: SocialChannelType[];
-  triggerType: 'comment_keyword' | 'dm_keyword' | 'story_mention' | 'whatsapp_inbound';
+  botChannels?: BotChannelType[];
+  triggerType: BotTriggerType;
   triggerKeywords: string[];
+  targetPostId?: string;
+  targetPostLabel?: string;
   status: 'active' | 'paused' | 'draft';
   stats: {
     runs: number;
@@ -106,6 +156,12 @@ export interface Contact {
   email?: string;
   city?: string;
   tags: string[];
+  crmCategories?: ContactCrmCategory[];
+  isBlocked?: boolean;
+  blockedReason?: string;
+  observations?: ContactObservation[];
+  purchasedProducts?: PurchasedProductRecord[];
+  customVariables?: Record<string, string>;
   subscribed: boolean;
   within24hWindow: boolean;
   lastActiveLabel: string;
@@ -123,6 +179,10 @@ export interface InboxConversation {
   lastMessagePreview: string;
   lastMessageTime: string;
   suggestedReply?: string;
+  assignedAgentId?: string;
+  assignedAgentName?: string;
+  assignedDepartment?: 'ventas' | 'soporte' | 'pedidos';
+  handoffReason?: string;
 }
 
 export interface InboxMessage {
@@ -130,7 +190,10 @@ export interface InboxMessage {
   conversationId: string;
   senderType: 'contact' | 'bot' | 'agent';
   text: string;
+  mediaUrl?: string;
   quickReplies?: string[];
+  cards?: BotInteractiveCard[];
+  adaptedChannelPayload?: ChannelAdaptedPayload;
   sentAtLabel: string;
 }
 

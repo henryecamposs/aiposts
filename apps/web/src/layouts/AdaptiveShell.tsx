@@ -1,14 +1,13 @@
-// Fecha y hora: 2026-11-28 08:46:00-04:00
-// Layout Dual Adaptativo: Desktop (Sidebar colapsable + Topbar) y Móvil /m (Bottom Bar 5 iconos + Bottom Drawer ≡)
+// Fecha y hora: 2026-11-29 07:39:30-04:00
+// Layout Dual Adaptativo: Desktop (Sidebar colapsable + Topbar) y Móvil /m (Bottom Bar + Bottom Drawer ≡) con Bots, Tienda y Suscripción
 
 import React from 'react';
 import {
   Home,
   GitBranch,
+  ShoppingBag,
   MessageSquare,
   Sparkles,
-  Clapperboard,
-  CalendarClock,
   Users,
   Share2,
   Settings,
@@ -22,18 +21,21 @@ import {
   LogOut,
   Monitor,
   Smartphone,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAppStore } from '@aiposts/core';
 import { AIPostsLogo } from '@/components/ui/AIPostsLogo';
 import { BottomDrawer, Button, Badge } from '@/components/ui/Primitives';
 import { useResponsiveMode } from '@/hooks/responsive/useResponsive';
-import { useWorkspacesQuery } from '@/hooks/queries/useAppQueries';
+import { useSubscriptionQuery, useWorkspacesQuery } from '@/hooks/queries/useAppQueries';
 import { cn } from '@/lib/cn';
 
 export type AppSectionId =
   | 'dashboard'
   | 'flows'
+  | 'store'
   | 'inbox'
+  | 'posts_studio'
   | 'create'
   | 'videos'
   | 'queues'
@@ -46,28 +48,27 @@ export const DESKTOP_NAV_ITEMS: Array<{
   label: string;
   Icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'dashboard', label: 'Inicio', Icon: Home },
-  { id: 'flows', label: 'Respuestas', Icon: GitBranch },
-  { id: 'inbox', label: 'Mensajes', Icon: MessageSquare },
-  { id: 'create', label: 'Crear', Icon: Sparkles },
-  { id: 'videos', label: 'Videos', Icon: Clapperboard },
-  { id: 'queues', label: 'Programados', Icon: CalendarClock },
-  { id: 'contacts', label: 'Clientes', Icon: Users },
-  { id: 'channels', label: 'Redes', Icon: Share2 },
-  { id: 'settings', label: 'Ajustes', Icon: Settings },
-];
+    { id: 'dashboard', label: 'Inicio', Icon: Home },
+    { id: 'flows', label: 'Bots', Icon: GitBranch },
+    { id: 'store', label: 'Tienda', Icon: ShoppingBag },
+    { id: 'inbox', label: 'Mensajes', Icon: MessageSquare },
+    { id: 'posts_studio', label: 'Posts Studio', Icon: Sparkles },
+    { id: 'contacts', label: 'Clientes', Icon: Users },
+    { id: 'channels', label: 'Redes', Icon: Share2 },
+    { id: 'settings', label: 'Ajustes', Icon: Settings },
+  ];
 
 const MOBILE_PRIMARY_TABS: Array<{
   id: AppSectionId;
   label: string;
   Icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'dashboard', label: 'Inicio', Icon: Home },
-  { id: 'flows', label: 'Respuestas', Icon: GitBranch },
-  { id: 'inbox', label: 'Mensajes', Icon: MessageSquare },
-  { id: 'create', label: 'Crear', Icon: Sparkles },
-  { id: 'queues', label: 'Programados', Icon: CalendarClock },
-];
+    { id: 'dashboard', label: 'Inicio', Icon: Home },
+    { id: 'flows', label: 'Bots', Icon: GitBranch },
+    { id: 'store', label: 'Tienda', Icon: ShoppingBag },
+    { id: 'inbox', label: 'Mensajes', Icon: MessageSquare },
+    { id: 'contacts', label: 'Clientes', Icon: Users },
+  ];
 
 const MOBILE_DRAWER_ITEMS: Array<{
   id: AppSectionId;
@@ -75,22 +76,38 @@ const MOBILE_DRAWER_ITEMS: Array<{
   hint: string;
   Icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'videos', label: 'Videos', hint: 'Videos cortos verticales', Icon: Clapperboard },
-  { id: 'contacts', label: 'Clientes', hint: 'Personas y etiquetas', Icon: Users },
-  { id: 'channels', label: 'Redes', hint: 'Instagram, WhatsApp y más', Icon: Share2 },
-  { id: 'settings', label: 'Ajustes', hint: 'Tu negocio y equipo', Icon: Settings },
-];
+    { id: 'posts_studio', label: 'Posts Studio', hint: 'Posts IA, Videos Reels y Colas', Icon: Sparkles },
+    { id: 'channels', label: 'Redes y Widget Web', hint: 'Instagram, WhatsApp y botón web', Icon: Share2 },
+    { id: 'settings', label: 'Ajustes y Suscripción', hint: 'Tu negocio, equipo y plan', Icon: Settings },
+  ];
 
 const SECTION_TITLES: Record<AppSectionId, { title: string; subtitle: string }> = {
-  dashboard: { title: 'Inicio', subtitle: 'Resumen rápido de tus mensajes y publicaciones' },
-  flows: { title: 'Respuestas Automáticas', subtitle: 'Responde comentarios y mensajes sin estar conectado' },
-  inbox: { title: 'Mensajes', subtitle: 'Todos tus chats en un solo lugar' },
+  dashboard: { title: 'Inicio', subtitle: 'Resumen rápido de tus bots, ventas, mensajes y publicaciones' },
+  flows: {
+    title: 'Bots Inteligentes (Estilo ManyChat)',
+    subtitle: 'Programa disparadores, decisiones Sí/No, APIs con arrays tipados, carruseles multi-red, carrito e IA con memoria',
+  },
+  store: {
+    title: 'Tienda, Catálogo, Sucursales y Pedidos',
+    subtitle: 'Crea productos o impórtalos por API con stock por sucursal, valoración, posición y carrito de compras',
+  },
+  inbox: { title: 'Mensajes y Agentes', subtitle: 'Todos tus chats omnicanal y derivaciones a agentes humanos' },
+  posts_studio: {
+    title: 'Posts Studio (Creación & Programación)',
+    subtitle: 'Crea publicaciones con IA, videos cortos verticales y gestiona tus colas de publicación',
+  },
   create: { title: 'Crear Publicación', subtitle: 'Escribe tu idea y prepárala en segundos' },
   videos: { title: 'Crear Video', subtitle: 'Videos cortos verticales listos para redes' },
   queues: { title: 'Publicaciones Programadas', subtitle: 'Revisa y aprueba lo que saldrá en tus redes' },
-  contacts: { title: 'Clientes', subtitle: 'Personas que te han escrito y sus intereses' },
-  channels: { title: 'Tus Redes', subtitle: 'Conecta tus cuentas con un clic' },
-  settings: { title: 'Ajustes', subtitle: 'Preferencias de tu negocio y apariencia' },
+  contacts: {
+    title: 'CRM Analítico de Clientes',
+    subtitle: 'Cataloga clientes, revisa productos comprados, bloquea, agrega observaciones y analiza estadísticas',
+  },
+  channels: {
+    title: 'Tus Redes y Botón Web',
+    subtitle: 'Conecta WhatsApp, Instagram, Facebook y crea el Widget para tu sitio web',
+  },
+  settings: { title: 'Ajustes y Suscripción Supabase', subtitle: 'Preferencias de tu negocio, sesión y apariencia' },
 };
 
 interface AdaptiveShellProps {
@@ -118,6 +135,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
   } = useAppStore();
 
   const { data: workspaces = [] } = useWorkspacesQuery();
+  const { data: subscription } = useSubscriptionQuery();
   const currentWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const headerInfo = SECTION_TITLES[activeSection];
 
@@ -130,7 +148,6 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
   if (isMobile) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col">
-        {/* Header Móvil Compacto */}
         <header className="sticky top-0 z-30 bg-card/95 backdrop-blur-md border-b border-border px-4 h-14 flex items-center justify-between gap-2">
           <AIPostsLogo variant="compact" size="sm" />
           <div className="flex items-center gap-1.5">
@@ -157,24 +174,22 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           </div>
         </header>
 
-        {/* Contenido Principal Móvil */}
         <main className="flex-1 px-3.5 pt-4 pb-24 max-w-2xl w-full mx-auto">
           <div className="mb-3.5 flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-xl font-bold font-display text-foreground leading-tight">{headerInfo.title}</h1>
+              <h1 className="text-xl font-bold font-display leading-tight">{headerInfo.title}</h1>
               <p className="text-xs text-muted-foreground">{headerInfo.subtitle}</p>
             </div>
             {activeSection === 'dashboard' && (
-              <Button variant="accent" size="sm" onClick={() => onNavigate('create')}>
+              <Button variant="accent" size="sm" onClick={() => onNavigate('flows')}>
                 <Plus className="w-4 h-4" />
-                <span>Crear</span>
+                <span>Bots</span>
               </Button>
             )}
           </div>
           {children}
         </main>
 
-        {/* Barra Inferior Fija: 5 Iconos Principales + Botón ≡ (Más) */}
         <nav
           aria-label="Navegación móvil"
           className="fixed bottom-0 inset-x-0 z-40 bg-card/98 backdrop-blur-md border-t border-border px-1.5 pt-1.5 pb-safe"
@@ -217,10 +232,9 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           </div>
         </nav>
 
-        {/* Bottom Drawer Nativo (≡) */}
         <BottomDrawer
           open={mobileDrawerOpen}
-          title="Más opciones"
+          title="Más módulos y herramientas"
           subtitle={currentWorkspace ? `Negocio activo: ${currentWorkspace.name}` : undefined}
           onClose={() => setMobileDrawerOpen(false)}
         >
@@ -289,7 +303,6 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
   /* ======================= MODO WEB DESKTOP (/) ======================= */
   return (
     <div className="min-h-screen bg-background text-foreground flex">
-      {/* Sidebar Izquierda */}
       <aside
         className={cn(
           'sticky top-0 h-screen bg-card border-r border-border flex flex-col transition-all duration-200 shrink-0 z-30',
@@ -305,10 +318,9 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           )}
         </div>
 
-        {/* Selector de Negocio / Workspace */}
         {!sidebarCollapsed && workspaces.length > 0 && (
-          <div className="px-3 pt-3 pb-2">
-            <label className="block text-[11px] font-semibold text-muted-foreground px-1 mb-1">Tu negocio</label>
+          <div className="px-3 pt-3 pb-2 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-muted-foreground px-1">Tu negocio</label>
             <div className="relative">
               <select
                 value={activeWorkspaceId}
@@ -323,10 +335,18 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
               </select>
               <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
+            {subscription && (
+              <div className="px-2 py-1.5 rounded-xl bg-secondary text-secondary-foreground flex items-center justify-between text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 truncate">
+                  <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
+                  Plan {subscription.planTier.toUpperCase()}
+                </span>
+                <span className="font-mono text-[10px] opacity-85">Supabase OK</span>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Menú Principal */}
         <nav className="flex-1 px-2.5 py-2 space-y-1 overflow-y-auto" aria-label="Menú principal">
           {DESKTOP_NAV_ITEMS.map(({ id, label, Icon }) => {
             const active = activeSection === id;
@@ -340,7 +360,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                   'w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition cursor-pointer',
                   sidebarCollapsed && 'justify-center px-0',
                   active
-                    ? 'bg-secondary text-secondary-foreground'
+                    ? 'bg-secondary text-secondary-foreground ring-1 ring-primary/30'
                     : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 )}
               >
@@ -351,7 +371,6 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           })}
         </nav>
 
-        {/* Pie Sidebar */}
         <div className="p-3 border-t border-border flex flex-col gap-1.5">
           {sidebarCollapsed && (
             <Button variant="ghost" size="icon" className="mx-auto" onClick={toggleSidebar} aria-label="Expandir menú">
@@ -372,12 +391,10 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
         </div>
       </aside>
 
-      {/* Área de Trabajo */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Topbar Compacta */}
         <header className="sticky top-0 z-20 h-16 bg-card/90 backdrop-blur-md border-b border-border px-6 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold font-display text-foreground truncate">{headerInfo.title}</h1>
+            <h1 className="text-xl font-bold font-display truncate">{headerInfo.title}</h1>
             <p className="text-xs text-muted-foreground truncate">{headerInfo.subtitle}</p>
           </div>
 
@@ -391,9 +408,9 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
             <Button variant="outline" size="icon" onClick={toggleTheme} aria-label="Cambiar entre modo claro y oscuro">
               {theme === 'light-smoke' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </Button>
-            <Button variant="accent" size="md" onClick={() => onNavigate('create')}>
-              <Plus className="w-4 h-4" />
-              <span>Crear Publicación</span>
+            <Button variant="accent" size="md" onClick={() => onNavigate('flows')}>
+              <GitBranch className="w-4 h-4" />
+              <span>Programar Bot</span>
             </Button>
             {currentWorkspace && (
               <Badge tone="soft" className="hidden xl:inline-flex py-1.5 px-3">

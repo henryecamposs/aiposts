@@ -1,0 +1,17 @@
+# Fecha y hora: 2026-11-29 07:52:15-04:00
+# Docker Compose listo para desplegar apps/server en Linveo VPS (Dokploy / Traefik)
+services:
+  aiposts-server:
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
+    container_name: aiposts-server
+    restart: unless-stopped
+    ports:
+      - "4090:4090"
+    environment:
+      - PORT=4090
+      - TZ=America/Caracas
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - META_APP_SECRET=${META_APP_SECRET:-}
+      - META_WEBHOOK_VERIFY_TOKEN=${META_WEBHOOK_VERIFY_TOKEN:-dpana_aiposts_verify_2026}

@@ -28,3 +28,31 @@
 ## ADR-008 — Meta Tech Provider Multi-Tenant + Conexión 1-Clic con Sesión Abierta y Enlace Mágico (`2026-11-28 09:46:00-04:00`)
 - **Decisión:** Operar todas las empresas clientes desde **1 sola App Maestra de Meta (Tech Provider)** utilizando los 3 mecanismos oficiales sin fricción de 2026: (1) **Instagram API with Instagram Login** (sin exigir Página de Facebook), (2) **WhatsApp Embedded Signup + Coexistencia** (conserva WhatsApp Business en el celular del dueño con pausa automática del bot al detectar `smb_message_echoes`), y (3) **Facebook Login for Business (`config_id`)** con System User Tokens. Adicionalmente, envolver los 3 flujos en un **Enlace Mágico + QR** (`/connect/:token`) que el vendedor envía por WhatsApp para aprovechar directamente la sesión ya abierta en el teléfono/PC del comerciante. Prohibido usar librerías de scraping/sesión no oficial en producción por riesgo de baneo.
 - **Motivo:** Elimina el 90% de la fricción histórica de ManyChat/BotBuilders sin sacrificar seguridad ni arriesgar las cuentas comerciales de los clientes. Spec en `specs/meta-one-click-onboarding.spec.md`.
+
+## ADR-009 — Motor de Bots Estilo ManyChat Pro + Adaptador Multi-Red + Tienda Local/API + CRM Analítico + Widget Web + Auth/Suscripción Segura (`2026-11-29 07:55:00-04:00`)
+- **Decisión:**
+  1. **Renombre y Editor Visual:** Renombrar `Respuestas` a **`Bots`** con lienzo `@xyflow/react` completo (mover nodos, agregar/eliminar conexiones con salidas ramificadas `Sí/No`, `Éxito/Error`, `Comprar`, auto-organizar lienzo 1-clic, inspector contextual, selector categorizado de 10 disparadores con raíz obligatoria y 12 tipos de nodos, y 8 plantillas listas 1-clic).
+  2. **API → Variable Array Tipada + Plugin Adaptador Multi-Red:** Soportar como origen API REST externa o productos de Tienda, mapear cada campo del array en orden con tipo explícito (`image`, `text`, `number`, `url`, `rating`), y adaptarlo nativamente para Instagram (Generic Carousel 1:1), WhatsApp (Interactive List / máx. 3 botones), Facebook Messenger y Web Widget (`ChannelCatalogAdapter`).
+  3. **Tienda Local / API y Carrito Omnicanal:** Nuevo módulo `Tienda` con importación por API o creación manual, variables `{{producto.sucursal.stock}}`, `{{producto.imagen}}`, `{{producto.categoria}}`, `{{producto.valoracion}}`, `{{producto.posicion}}`, sucursales pre-guardadas, métodos de pago (Pago Móvil, Zelle, Transferencia, Efectivo, Link) y gestión de pedidos del carrito.
+  4. **IA con Memoria + CRM Analítico:** Nodo `ai_reply` con `systemInstruction` y memoria de conversación multi-turno (`conversationHistory`); CRM en `Clientes` con catalogación (`purchased`, `vip`, `order_in_transit`, `difficult`, `wholesale`, `lead`, `blocked`), bloqueo, observaciones, `purchasedProducts[]` y panel de estadísticas analizables.
+  5. **Tema Dark por Defecto + Balance Light 45%/50%:** Arranque obligatorio en `dark-smoke`; en `light-smoke` aplicación de ~45% `--primary` (títulos, bordes activos, encabezados) y ~50% `--secondary` (superficies de paneles, tarjetas y contenedores).
+
+## ADR-012 — Renderizado Determínico de Nodos en React Flow y Modal de Configuración Automático (`2026-11-29 09:00:00-04:00`)
+- **Decisión:**
+  1. **Solución de Renderizado:** La desincronización de nodos en el lienzo se originaba en la propagación de eventos `'dimensions'` hacia el estado global `draftFlow` en cada render, lo que destruía las coordenadas del canvas. Se migró a la arquitectura oficial `useNodesState` + `useEdgesState` con `onNodeDragStop` y proveedor raíz permanente `<ReactFlowProvider>`.
+  2. **Auto-Encuadre:** Integrar `fitView({ padding: 0.25, duration: 250 })` al conmutar bots o instanciar nodos.
+  3. **Icono Config `⚙️` y Modal Automático:** Añadir botón de configuración en la cabecera de `BotNodeCard` y activar el `NodeConfigModal` automáticamente en el momento en que un nodo se coloca en el lienzo (vía clic en la paleta o al soltar el drag & drop).
+- **Motivo:** Garantizar visualización al 100% en el lienzo y eliminar la fricción de configuración de nodos de ManyChat.
+
+## ADR-013 — Pulido de Scroll en Modal, Altura Completa de Barra y Acciones de Variables (`2026-11-29 09:55:00-04:00`)
+- **Decisión:**
+  1. **Eliminación de Doble Scroll:** Suprimir el envoltorio interno redundante `max-h-[75vh] overflow-y-auto` en el cuerpo del diálogo de configuración de nodo, permitiendo que `ModalDialog` gobierne un único scrollbar suave y limpio (`maxWidth="2xl"`).
+  2. **Altura Completa de Paleta de Nodos:** Expandir `BotNodePalette` a `h-[640px] xl:h-[680px]` con alineación `items-stretch` en el contenedor padre, eliminando el espacio negro inferior y alineando la barra al ras con el lienzo.
+  3. **Gestión Completa de Variables y Arrays:**
+     - En Variables Pre-guardadas del Negocio: agregar botones Ver (modal con token, copia y JSON formateado), Editar (modificación en caliente de valores pre-guardados) y Eliminar.
+     - En Variables Globales del Sistema: agregar botón Ver para inspeccionar tokens, categoría, ejemplo de valor inyectado e instrucciones de uso contextual.
+- **Motivo:** Máxima ergonomía visual y usabilidad en la administración de variables y nodos de bots estilo ManyChat.
+
+
+
+

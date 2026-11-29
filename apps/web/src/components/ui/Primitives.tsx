@@ -177,21 +177,35 @@ export const ModalDialog: React.FC<{
   open: boolean;
   title: string;
   subtitle?: string;
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
   onClose: () => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ open, title, subtitle, onClose, footer, children }) => {
+}> = ({ open, title, subtitle, maxWidth = 'lg', onClose, footer, children }) => {
   if (!open) return null;
+
+  const maxWidthClasses = {
+    sm: 'max-w-sm',
+    md: 'max-w-md',
+    lg: 'max-w-lg',
+    xl: 'max-w-xl',
+    '2xl': 'max-w-2xl',
+    '3xl': 'max-w-3xl',
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-foreground/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-foreground/45 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-fast"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl overflow-hidden"
+        className={cn(
+          'w-full bg-card border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col',
+          maxWidthClasses[maxWidth]
+        )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border">
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div>
             <h3 className="text-base font-bold font-display text-foreground">{title}</h3>
             {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
@@ -200,9 +214,9 @@ export const ModalDialog: React.FC<{
             <X className="w-4 h-4" />
           </Button>
         </div>
-        <div className="p-5 max-h-[70vh] overflow-y-auto">{children}</div>
+        <div className="p-5 max-h-[75vh] overflow-y-auto">{children}</div>
         {footer && (
-          <div className="px-5 py-3.5 border-t border-primary/30 bg-background/60 flex items-center justify-end gap-2">
+          <div className="px-5 py-3.5 border-t border-primary/30 bg-background/60 flex items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         )}

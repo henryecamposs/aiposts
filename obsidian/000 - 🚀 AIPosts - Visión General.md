@@ -13,8 +13,8 @@ Bienvenido a la documentación oficial de **AIPosts**. Este mapa de conocimiento
 ## 🎯 Propósito del Sistema
 * **Tipo de Proyecto**: Proyecto Node.js / JavaScript / TypeScript
 * **Versión Actual**: `1.0.0`
-* **Repositorio Remoto**: Local (pendiente remoto GitHub henryecamposs/aiposts)
-* **Entorno / Despliegue**: Fase 1: SPA + Supabase | Fase 2: Linveo VPS (Dokploy/Traefik)
+* **Repositorio Remoto**: https://github.com/henryecamposs/aiposts
+* **Entorno / Despliegue**: https://aiposts.dpana.com.ve
 
 ## 🗺️ Mapa del Conocimiento (MOC)
 - [[100 - 🚀 AIPosts - Configuración y Entorno (.env)|⚙️ 100 - Configuración y Entorno (.env)]]

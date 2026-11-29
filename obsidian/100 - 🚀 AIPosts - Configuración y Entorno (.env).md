@@ -18,10 +18,13 @@ type: configuración
 | :--- | :--- | :--- |
 | `VITE_DATA_SOURCE` | `mock` | ✅ Presente |
 | `VITE_ALLOW_DATA_SWITCH` | `true` | ✅ Presente |
-| `VITE_DEFAULT_THEME` | `light-smoke` | ✅ Presente |
+| `VITE_DEFAULT_THEME` | `dark-smoke` | ✅ Presente |
 | `VITE_DEFAULT_TIMEZONE` | `America/Caracas` | ✅ Presente |
 | `VITE_SUPABASE_URL` | `https://tu-proyecto.supabase.co` | ✅ Presente |
 | `VITE_SUPABASE_ANON_KEY` | `tu_s..._key` | ✅ Presente |
+| `SUPABASE_PROJECT_REF` | *[Vacío]* | ✅ Presente |
+| `SUPABASE_ACCESS_TOKEN` | *[Vacío]* | ✅ Presente |
+| `DATABASE_URL` | *[Vacío]* | ✅ Presente |
 | `VITE_LINVEO_API_URL` | `https://aiposts-api.dpana.com.ve` | ✅ Presente |
 | `VITE_LINVEO_STORAGE_URL` | `https://storage.dpana.com.ve` | ✅ Presente |
 | `AI_DEFAULT_PROVIDER` | `gemini` | ✅ Presente |
@@ -87,10 +90,13 @@ type: configuración
 - `npm run typecheck`: `npm run typecheck --workspace=@aiposts/core && npm run typecheck --workspace=@aiposts/web`
 - `npm run lint`: `npx oxlint packages/core/src apps/web/src`
 - `npm run test`: `npm run test --workspace=@aiposts/core`
+- `npm run db:migrate`: `node scripts/20261129_075945_auto_migrate_database.mjs`
+- `npm run db:migrate:dry`: `node scripts/20261129_075945_auto_migrate_database.mjs --dry-run`
+- `npm run db:migrate:force`: `node scripts/20261129_075945_auto_migrate_database.mjs --force`
 
 ---
 ## 🤖 Análisis de la IA: Seguridad y Entornos
-* **Registro de Variables de Entorno**: Se han escaneado dinámicamente 16 variables de entorno. Se aplica una máscara de protección a credenciales sensibles para prevenir filtraciones en la documentación.
+* **Registro de Variables de Entorno**: Se han escaneado dinámicamente 19 variables de entorno. Se aplica una máscara de protección a credenciales sensibles para prevenir filtraciones en la documentación.
 * **Manejo de Rutas API**: La aplicación centraliza la conexión con APIs externas mediante clientes instanciados en `src/lib/` (ej. Supabase SDK) y hooks reactivos en `src/hooks/queries/`.
 * **Aislamiento de Entornos**: Asegurar que los archivos con credenciales reales (`.env.local`) permanezcan ignorados por Git y que únicamente las plantillas (`.env.example`) sean versionadas.
 

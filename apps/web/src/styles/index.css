@@ -1,5 +1,5 @@
-/* Fecha y hora: 2026-11-28 08:42:00-04:00 */
-/* Design System Oficial AIPosts — Dual Theme (Light Smoke + Dark Smoke) con Tokens Semánticos Tailwind v4 */
+/* Fecha y hora: 2026-11-29 07:38:30-04:00 */
+/* Design System Oficial AIPosts — Dual Theme (Dark Smoke por defecto + Light Smoke 45% Primary / 50% Secondary) con Tokens Semánticos Tailwind v4 */
 @import "tailwindcss";
 
 @theme {
@@ -23,30 +23,8 @@
   --color-destructive: var(--destructive);
 }
 
+/* Modo por defecto al iniciar: Dark Smoke */
 :root,
-[data-theme="light-smoke"] {
-  --background: #F2F3F7;
-  --foreground: #0F172A;
-  --card: #FFFFFF;
-  --card-foreground: #0F172A;
-  --muted: #E8EAF0;
-  --muted-foreground: #525C70;
-  --primary: #7C3AED;
-  --primary-hover: #6D28D9;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EDE9FE;
-  --secondary-foreground: #4C1D95;
-  --accent: #A3E635;
-  --accent-hover: #93D626;
-  --accent-text: #72B30E;
-  --accent-foreground: #0F172A;
-  --border: #E2E5EE;
-  --destructive: #E11D48;
-  --shadow-card: 0 4px 20px -4px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
-  --shadow-card-hover: 0 12px 28px -8px rgba(124, 58, 237, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
-  color-scheme: light;
-}
-
 [data-theme="dark-smoke"] {
   --background: #14151C;
   --foreground: #F8FAFC;
@@ -70,6 +48,30 @@
   color-scheme: dark;
 }
 
+/* Modo Claro con balance visual 45% Primary (títulos, bordes activos, cabeceras) y 50% Secondary (paneles, tarjetas, contenedores) */
+[data-theme="light-smoke"] {
+  --background: #EFEAFF;
+  --foreground: #2E1065;
+  --card: #F6F3FF;
+  --card-foreground: #2E1065;
+  --muted: #E4DCFE;
+  --muted-foreground: #5B21B6;
+  --primary: #7C3AED;
+  --primary-hover: #6D28D9;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EDE9FE;
+  --secondary-foreground: #4C1D95;
+  --accent: #A3E635;
+  --accent-hover: #93D626;
+  --accent-text: #4D7C0F;
+  --accent-foreground: #0F172A;
+  --border: #C4B5FD;
+  --destructive: #E11D48;
+  --shadow-card: 0 6px 22px -4px rgba(124, 58, 237, 0.14), 0 2px 6px rgba(124, 58, 237, 0.08);
+  --shadow-card-hover: 0 14px 30px -6px rgba(124, 58, 237, 0.26), 0 4px 10px rgba(124, 58, 237, 0.12);
+  color-scheme: light;
+}
+
 @layer base {
   html,
   body {
@@ -89,6 +91,13 @@
     letter-spacing: -0.02em;
   }
 
+  /* En modo Light Smoke los títulos y encabezados destacan con el color Primary */
+  [data-theme="light-smoke"] h1,
+  [data-theme="light-smoke"] h2,
+  [data-theme="light-smoke"] h3 {
+    color: var(--primary);
+  }
+
   .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
@@ -103,49 +112,112 @@
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
+[data-theme="light-smoke"] .aiposts-card {
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--secondary) 88%, #ffffff) 0%,
+    color-mix(in srgb, var(--primary) 12%, var(--secondary)) 100%
+  );
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--secondary));
+}
+
 .aiposts-card-interactive:hover {
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
   box-shadow: var(--shadow-card-hover);
   transform: translateY(-1px);
 }
 
 .canvas-dot-grid {
   background-color: var(--background);
-  background-image: radial-gradient(color-mix(in srgb, var(--muted-foreground) 25%, transparent) 1.2px, transparent 1.2px);
+  background-image: radial-gradient(color-mix(in srgb, var(--primary) 32%, transparent) 1.3px, transparent 1.3px);
   background-size: 20px 20px;
 }
 
 @keyframes drawer-slide-up {
   from {
     transform: translateY(100%);
-    opacity: 0.7;
   }
   to {
     transform: translateY(0);
+  }
+}
+
+@keyframes fade-in-fast {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
 .animate-drawer-up {
-  animation: drawer-slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: drawer-slide-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-fade-fast {
+  animation: fade-in-fast 0.18s ease-out;
 }
 
 .pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Scrollbar sutil */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* React Flow Canvas Controls Theming (Garantiza contraste óptimo en Dark Smoke y Light Smoke) */
+.react-flow__controls {
+  background-color: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: var(--shadow-card) !important;
+  overflow: hidden !important;
+  padding: 3px !important;
+  gap: 2px !important;
+  display: flex !important;
+  flex-direction: column !important;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+
+.react-flow__controls-button {
+  background-color: var(--card) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  color: var(--foreground) !important;
+  fill: var(--foreground) !important;
+  border-radius: 0.375rem !important;
+  width: 30px !important;
+  height: 30px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: background-color 0.15s ease, color 0.15s ease, fill 0.15s ease !important;
 }
-::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
-  border-radius: 9999px;
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: var(--primary);
+
+.react-flow__controls-button:hover {
+  background-color: var(--muted) !important;
+  color: var(--primary) !important;
+  fill: var(--primary) !important;
 }
+
+.react-flow__controls-button svg {
+  fill: currentColor !important;
+  stroke: currentColor !important;
+  max-width: 14px !important;
+  max-height: 14px !important;
+}
+
+.react-flow__attribution {
+  background: color-mix(in srgb, var(--card) 85%, transparent) !important;
+  border-radius: 4px !important;
+  padding: 2px 6px !important;
+}
+
+.react-flow__attribution a {
+  color: var(--muted-foreground) !important;
+  font-size: 10px !important;
+}
+

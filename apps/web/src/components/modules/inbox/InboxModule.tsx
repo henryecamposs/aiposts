@@ -27,6 +27,8 @@ import {
 } from '@/components/ui/Primitives';
 import {
   useAddTagMutation,
+  useAgentsQuery,
+  useAssignAgentMutation,
   useConversationsQuery,
   useMessagesQuery,
   useSendMessageMutation,
@@ -64,8 +66,10 @@ export const InboxModule: React.FC = () => {
     filtered.find((c) => c.id === selectedId) ?? (!isMobile ? filtered[0] : undefined);
 
   const { data: messages = [] } = useMessagesQuery(activeConv?.id ?? null);
+  const { data: agents = [] } = useAgentsQuery();
   const sendMessage = useSendMessageMutation();
   const toggleBot = useToggleBotPauseMutation();
+  const assignAgent = useAssignAgentMutation();
   const addTag = useAddTagMutation();
 
   const handleSend = async (customText?: string) => {
@@ -131,6 +135,34 @@ export const InboxModule: React.FC = () => {
       </div>
 
       <div>
+        <div className="text-xs font-bold mb-2 flex items-center gap-1.5">
+          <UserCheck className="w-3.5 h-3.5 text-primary" /> Asignar Agente Humano
+        </div>
+        <div className="space-y-1.5 mb-3">
+          {agents.map((ag) => (
+            <button
+              key={ag.id}
+              type="button"
+              onClick={() => {
+                assignAgent.mutate({
+                  conversationId: activeConv.id,
+                  agentId: ag.id,
+                  department: ag.department,
+                });
+                toast.success(`Chat asignado a ${ag.fullName} (${ag.department.toUpperCase()}).`);
+              }}
+              className={`w-full flex items-center justify-between p-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                activeConv.assignedAgentId === ag.id
+                  ? 'bg-secondary border-primary text-secondary-foreground'
+                  : 'bg-background border-border hover:border-primary/40'
+              }`}
+            >
+              <span>{ag.fullName}</span>
+              <Badge tone="soft">{ag.department.toUpperCase()}</Badge>
+            </button>
+          ))}
+        </div>
+
         <div className="text-xs font-bold mb-2 flex items-center gap-1.5">
           <Tag className="w-3.5 h-3.5 text-primary" /> Etiquetas del cliente
         </div>
