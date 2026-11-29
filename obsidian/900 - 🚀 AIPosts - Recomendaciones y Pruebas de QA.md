@@ -94,6 +94,8 @@ type: pruebas
 
 ---
 
+---
+
 ### Escenarios de Prueba Clave (@QA_Revisor)
 1. **Pruebas de Estrés en Lienzo (Grafos > 25 nodos):**
    - Validar rendimiento de renderizado al conectar más de 20 nodos y ejecutar `Organizar Lienzo` (`autoLayoutFlowNodes`).
@@ -111,6 +113,8 @@ type: pruebas
    - Confirmar un único scrollbar en el diálogo de configuración de nodos.
    - Comprobar alineación al ras de la paleta de nodos con el lienzo.
    - Probar copia al portapapeles y edición reactiva de variables pre-guardadas.
+
+---
 
 ---
 

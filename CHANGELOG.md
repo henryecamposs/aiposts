@@ -7,6 +7,13 @@ Todos los cambios notables del proyecto **AIPosts** se registran aquí siguiendo
 ## [2.2.0] - 2026-11-29
 
 ### Modificado
+- **Sidebar y Header con Fondo Lila Adaptado (`AdaptiveShell.tsx` + `index.css`):**
+  - Fondo del sidebar y header unificados con el color lila de la marca (`bg-secondary` / `#E9E1FF` en modo claro y `#2A2145` en modo oscuro), eliminando el fondo blanco plano.
+  - Adaptación completa de los elementos de navegación:
+    - **Item Activo:** Píldora destacada en `bg-primary text-primary-foreground font-bold shadow-sm shadow-primary/25` con icono blanco, garantizando máxima visibilidad e identidad de marca.
+    - **Items Inactivos:** Texto e icono en `text-secondary-foreground/80 hover:bg-primary/15 hover:text-secondary-foreground` con icono en `text-primary`.
+    - **Selector de Negocio y Plan:** Contenedores con contraste `bg-background/90` y badge `Plan PRO ● Activo` en verde fluorescente (`text-accent`).
+    - **Header:** Títulos en `text-primary`, subtítulos en `text-secondary-foreground/75` y botones adaptados con contraste óptimo.
 - **Barra de Datos y Controles del Bot Colapsable (`FlowsModule.tsx`):**
   - La barra superior sobre el lienzo de bots ahora incluye botón chevron para contraer/expandir e inicia contraída por defecto (`botBarCollapsed = true`).
   - En modo contraído, ocupa una sola fila ultra-compacta (`py-2`) mostrando el selector del bot, indicador de operatividad (`🟢 Operativo`), botón `Chat`, botón `Guardar Bot` y botón de alternancia. Al expandir, muestra los botones de `Editar`, `Eliminar`, `Activo/Pausa`, `Duplicar`, así como la fila inferior con la descripción completa, disparador y canales oficiales conectados, maximizando el espacio vertical del lienzo.

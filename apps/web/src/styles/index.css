@@ -50,22 +50,22 @@
 
 /* Modo Claro con balance visual 45% Primary (títulos, bordes activos, cabeceras) y 50% Secondary (paneles, tarjetas, contenedores) */
 [data-theme="light-smoke"] {
-  --background: #EFEAFF;
+  --background: #F8F6FF;
   --foreground: #2E1065;
-  --card: #F6F3FF;
+  --card: #FFFFFF;
   --card-foreground: #2E1065;
-  --muted: #E4DCFE;
-  --muted-foreground: #5B21B6;
+  --muted: #EADBFE;
+  --muted-foreground: #6D28D9;
   --primary: #7C3AED;
   --primary-hover: #6D28D9;
   --primary-foreground: #FFFFFF;
-  --secondary: #EDE9FE;
-  --secondary-foreground: #4C1D95;
+  --secondary: #E9E1FF;
+  --secondary-foreground: #3B0764;
   --accent: #A3E635;
   --accent-hover: #93D626;
   --accent-text: #4D7C0F;
   --accent-foreground: #0F172A;
-  --border: #C4B5FD;
+  --border: #D8CEFD;
   --destructive: #E11D48;
   --shadow-card: 0 6px 22px -4px rgba(124, 58, 237, 0.14), 0 2px 6px rgba(124, 58, 237, 0.08);
   --shadow-card-hover: 0 14px 30px -6px rgba(124, 58, 237, 0.26), 0 4px 10px rgba(124, 58, 237, 0.12);

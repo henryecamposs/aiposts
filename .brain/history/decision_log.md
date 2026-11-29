@@ -67,6 +67,16 @@
   3. **Purga Radical de Jerga Técnica:** Se reemplazaron términos de ingeniería e infraestructura (*Supabase*, *Linveo*, *VPS*, *React Flow*, *API Array JSON*) por conceptos orientados al suscriptor (*Plan PRO ● Activo*, *Mis Bots*, *Variables y Datos*, *Catálogo de Productos*, *Modo En Vivo*, *Conexión Cifrada y Privada*), además de ocultar la marca de agua de React Flow.
 - **Motivo:** Cumplir las directivas visuales del usuario y maximizar el área de trabajo del lienzo.
 
+## ADR-016 — Sidebar y Header con Fondo Lila Adaptado en Modo Claro y Oscuro (`2026-11-29 17:30:00-04:00`)
+- **Decisión:**
+  1. **Fondo Lila para Sidebar y Header:** Se aplicó el token semántico `--secondary` (`#E9E1FF` en modo claro y `#2A2145` en modo oscuro) como fondo continuo del sidebar (`<aside>`), barra de logout y cabecera principal (`<header>`), eliminando el fondo blanco plano y reforzando la identidad visual de la plataforma.
+  2. **Adaptación de Elementos de Menú y Contraste:**
+     - Ítem activo transformado en botón primario `bg-primary text-primary-foreground font-bold shadow-sm shadow-primary/25` con icono blanco, garantizando un enfoque visual nítido sobre el fondo lila.
+     - Ítems inactivos ajustados a `text-secondary-foreground/80 hover:bg-primary/15 hover:text-secondary-foreground` con icono `text-primary`.
+     - Selector de negocio y estado de suscripción adaptados con superficies `bg-background/90` y acento `text-accent` en el badge de estado activo.
+     - Títulos y subtítulos del header adaptados con `text-primary` y `text-secondary-foreground/75`.
+- **Motivo:** Petición visual del usuario para enriquecer la estética del layout en modo claro y oscuro manteniendo contraste accesible WCAG AA/AAA.
+
 
 
 

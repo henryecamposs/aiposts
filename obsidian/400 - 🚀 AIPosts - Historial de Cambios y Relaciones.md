@@ -77,6 +77,16 @@ type: changelog
   3. **Purga Radical de Jerga Técnica:** Se reemplazaron términos de ingeniería e infraestructura (*Supabase*, *Linveo*, *VPS*, *React Flow*, *API Array JSON*) por conceptos orientados al suscriptor (*Plan PRO ● Activo*, *Mis Bots*, *Variables y Datos*, *Catálogo de Productos*, *Modo En Vivo*, *Conexión Cifrada y Privada*), además de ocultar la marca de agua de React Flow.
 - **Motivo:** Cumplir las directivas visuales del usuario y maximizar el área de trabajo del lienzo.
 
+## ADR-016 — Sidebar y Header con Fondo Lila Adaptado en Modo Claro y Oscuro (`2026-11-29 17:30:00-04:00`)
+- **Decisión:**
+  1. **Fondo Lila para Sidebar y Header:** Se aplicó el token semántico `--secondary` (`#E9E1FF` en modo claro y `#2A2145` en modo oscuro) como fondo continuo del sidebar (`<aside>`), barra de logout y cabecera principal (`<header>`), eliminando el fondo blanco plano y reforzando la identidad visual de la plataforma.
+  2. **Adaptación de Elementos de Menú y Contraste:**
+     - Ítem activo transformado en botón primario `bg-primary text-primary-foreground font-bold shadow-sm shadow-primary/25` con icono blanco, garantizando un enfoque visual nítido sobre el fondo lila.
+     - Ítems inactivos ajustados a `text-secondary-foreground/80 hover:bg-primary/15 hover:text-secondary-foreground` con icono `text-primary`.
+     - Selector de negocio y estado de suscripción adaptados con superficies `bg-background/90` y acento `text-accent` en el badge de estado activo.
+     - Títulos y subtítulos del header adaptados con `text-primary` y `text-secondary-foreground/75`.
+- **Motivo:** Petición visual del usuario para enriquecer la estética del layout en modo claro y oscuro manteniendo contraste accesible WCAG AA/AAA.
+
 
 
 
@@ -94,6 +104,13 @@ Todos los cambios notables del proyecto **AIPosts** se registran aquí siguiendo
 ## [2.2.0] - 2026-11-29
 
 ### Modificado
+- **Sidebar y Header con Fondo Lila Adaptado (`AdaptiveShell.tsx` + `index.css`):**
+  - Fondo del sidebar y header unificados con el color lila de la marca (`bg-secondary` / `#E9E1FF` en modo claro y `#2A2145` en modo oscuro), eliminando el fondo blanco plano.
+  - Adaptación completa de los elementos de navegación:
+    - **Item Activo:** Píldora destacada en `bg-primary text-primary-foreground font-bold shadow-sm shadow-primary/25` con icono blanco, garantizando máxima visibilidad e identidad de marca.
+    - **Items Inactivos:** Texto e icono en `text-secondary-foreground/80 hover:bg-primary/15 hover:text-secondary-foreground` con icono en `text-primary`.
+    - **Selector de Negocio y Plan:** Contenedores con contraste `bg-background/90` y badge `Plan PRO ● Activo` en verde fluorescente (`text-accent`).
+    - **Header:** Títulos en `text-primary`, subtítulos en `text-secondary-foreground/75` y botones adaptados con contraste óptimo.
 - **Barra de Datos y Controles del Bot Colapsable (`FlowsModule.tsx`):**
   - La barra superior sobre el lienzo de bots ahora incluye botón chevron para contraer/expandir e inicia contraída por defecto (`botBarCollapsed = true`).
   - En modo contraído, ocupa una sola fila ultra-compacta (`py-2`) mostrando el selector del bot, indicador de operatividad (`🟢 Operativo`), botón `Chat`, botón `Guardar Bot` y botón de alternancia. Al expandir, muestra los botones de `Editar`, `Eliminar`, `Activo/Pausa`, `Duplicar`, así como la fila inferior con la descripción completa, disparador y canales oficiales conectados, maximizando el espacio vertical del lienzo.

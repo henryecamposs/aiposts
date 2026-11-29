@@ -148,7 +148,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
   if (isMobile) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col">
-        <header className="sticky top-0 z-30 bg-card/95 backdrop-blur-md border-b border-border px-4 h-14 flex items-center justify-between gap-2">
+        <header className="sticky top-0 z-30 bg-secondary/95 backdrop-blur-md border-b border-border px-4 h-14 flex items-center justify-between gap-2">
           <AIPostsLogo variant="compact" size="sm" />
           <div className="flex items-center gap-1.5">
             {workspaces.length > 0 && (
@@ -157,7 +157,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                   aria-label="Cambiar de negocio"
                   value={activeWorkspaceId}
                   onChange={(e) => setActiveWorkspaceId(e.target.value)}
-                  className="appearance-none bg-secondary text-secondary-foreground text-xs font-semibold rounded-full pl-3 pr-7 py-1.5 max-w-[132px] truncate focus:outline-none"
+                  className="appearance-none bg-background/90 text-foreground text-xs font-semibold rounded-full pl-3 pr-7 py-1.5 max-w-[132px] truncate focus:outline-none border border-border shadow-2xs"
                 >
                   {workspaces.map((ws) => (
                     <option key={ws.id} value={ws.id}>
@@ -165,11 +165,11 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-3.5 h-3.5 text-secondary-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             )}
-            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={toggleTheme} aria-label="Cambiar tema">
-              {theme === 'light-smoke' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-secondary-foreground hover:bg-primary/10" onClick={toggleTheme} aria-label="Cambiar tema">
+              {theme === 'light-smoke' ? <Moon className="w-4 h-4 text-primary" /> : <Sun className="w-4 h-4 text-primary" />}
             </Button>
           </div>
         </header>
@@ -177,8 +177,8 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
         <main className="flex-1 px-3.5 pt-4 pb-24 max-w-2xl w-full mx-auto">
           <div className="mb-3.5 flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-xl font-bold font-display leading-tight">{headerInfo.title}</h1>
-              <p className="text-xs text-muted-foreground">{headerInfo.subtitle}</p>
+              <h1 className="text-xl font-bold font-display text-primary leading-tight">{headerInfo.title}</h1>
+              <p className="text-xs text-secondary-foreground/75">{headerInfo.subtitle}</p>
             </div>
             {activeSection === 'dashboard' && (
               <Button variant="accent" size="sm" onClick={() => onNavigate('flows')}>
@@ -192,7 +192,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
 
         <nav
           aria-label="Navegación móvil"
-          className="fixed bottom-0 inset-x-0 z-40 bg-card/98 backdrop-blur-md border-t border-border px-1.5 pt-1.5 pb-safe"
+          className="fixed bottom-0 inset-x-0 z-40 bg-secondary/95 backdrop-blur-md border-t border-border px-1.5 pt-1.5 pb-safe"
         >
           <div className="grid grid-cols-6 items-center max-w-xl mx-auto">
             {MOBILE_PRIMARY_TABS.map(({ id, label, Icon }) => {
@@ -204,10 +204,10 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                   onClick={() => onNavigate(id)}
                   className={cn(
                     'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl min-h-[48px] transition cursor-pointer',
-                    active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                    active ? 'text-primary font-bold' : 'text-secondary-foreground/70 hover:text-secondary-foreground'
                   )}
                 >
-                  <span className={cn('p-1.5 rounded-xl transition', active && 'bg-secondary')}>
+                  <span className={cn('p-1.5 rounded-xl transition', active ? 'bg-primary text-primary-foreground shadow-xs' : 'text-primary')}>
                     <Icon className="w-5 h-5" />
                   </span>
                   <span className="text-[10px] font-semibold leading-none truncate max-w-full">{label}</span>
@@ -220,11 +220,11 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
               onClick={() => setMobileDrawerOpen(true)}
               className={cn(
                 'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl min-h-[48px] transition cursor-pointer',
-                mobileDrawerOpen ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                mobileDrawerOpen ? 'text-primary font-bold' : 'text-secondary-foreground/70 hover:text-secondary-foreground'
               )}
               aria-label="Más opciones"
             >
-              <span className={cn('p-1.5 rounded-xl transition', mobileDrawerOpen && 'bg-secondary')}>
+              <span className={cn('p-1.5 rounded-xl transition', mobileDrawerOpen ? 'bg-primary text-primary-foreground shadow-xs' : 'text-primary')}>
                 <Menu className="w-5 h-5" />
               </span>
               <span className="text-[10px] font-semibold leading-none">Más</span>
@@ -305,14 +305,14 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
     <div className="min-h-screen bg-background text-foreground flex items-stretch">
       <aside
         className={cn(
-          'self-stretch min-h-screen bg-card border-r border-border flex flex-col transition-all duration-200 shrink-0 z-30',
+          'self-stretch min-h-screen bg-secondary border-r border-border flex flex-col transition-all duration-200 shrink-0 z-30',
           sidebarCollapsed ? 'w-[64px]' : 'w-[196px]'
         )}
       >
         <div className={cn('h-16 px-3 flex items-center border-b border-border', sidebarCollapsed ? 'justify-center' : 'justify-between')}>
           <AIPostsLogo variant={sidebarCollapsed ? 'icon' : 'compact'} size="sm" />
           {!sidebarCollapsed && (
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={toggleSidebar} aria-label="Contraer menú">
+            <Button variant="ghost" size="icon" className="h-7 w-7 text-secondary-foreground hover:bg-primary/10" onClick={toggleSidebar} aria-label="Contraer menú">
               <PanelLeftClose className="w-4 h-4" />
             </Button>
           )}
@@ -320,12 +320,12 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
 
         {!sidebarCollapsed && workspaces.length > 0 && (
           <div className="px-2.5 pt-2.5 pb-2 space-y-1.5">
-            <label className="block text-[10px] font-semibold text-muted-foreground px-1 uppercase tracking-wider">Tu negocio</label>
+            <label className="block text-[10px] font-bold text-secondary-foreground/75 px-1 uppercase tracking-wider">Tu negocio</label>
             <div className="relative">
               <select
                 value={activeWorkspaceId}
                 onChange={(e) => setActiveWorkspaceId(e.target.value)}
-                className="w-full appearance-none bg-background border border-border rounded-xl px-2.5 py-1.5 pr-7 text-xs font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer truncate"
+                className="w-full appearance-none bg-background/90 border border-border rounded-xl px-2.5 py-1.5 pr-7 text-xs font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer truncate shadow-2xs"
               >
                 {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
@@ -336,12 +336,12 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
               <ChevronDown className="w-3.5 h-3.5 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
             {subscription && (
-              <div className="px-2 py-1.5 rounded-xl bg-secondary text-secondary-foreground flex items-center justify-between text-[11px] font-semibold">
-                <span className="inline-flex items-center gap-1 truncate">
+              <div className="px-2 py-1.5 rounded-xl bg-background/80 border border-border/80 text-foreground flex items-center justify-between text-[11px] font-semibold shadow-2xs">
+                <span className="inline-flex items-center gap-1 truncate font-bold text-primary">
                   <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
                   Plan {subscription.planTier.toUpperCase()}
                 </span>
-                <span className="font-mono text-[10px] text-primary font-bold">● Activo</span>
+                <span className="font-mono text-[10px] text-accent font-bold">● Activo</span>
               </div>
             )}
           </div>
@@ -360,20 +360,20 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                   'w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition cursor-pointer',
                   sidebarCollapsed && 'justify-center px-0',
                   active
-                    ? 'bg-secondary text-secondary-foreground ring-1 ring-primary/30'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                    ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/25 font-bold'
+                    : 'text-secondary-foreground/80 hover:bg-primary/15 hover:text-secondary-foreground'
                 )}
               >
-                <Icon className={cn('w-4 h-4 shrink-0', active && 'text-primary')} />
+                <Icon className={cn('w-4 h-4 shrink-0', active ? 'text-primary-foreground' : 'text-primary')} />
                 {!sidebarCollapsed && <span className="truncate">{label}</span>}
               </button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-border flex flex-col gap-1.5 sticky bottom-0 bg-card z-10">
+        <div className="p-3 border-t border-border flex flex-col gap-1.5 sticky bottom-0 bg-secondary z-10">
           {sidebarCollapsed && (
-            <Button variant="ghost" size="icon" className="mx-auto" onClick={toggleSidebar} aria-label="Expandir menú">
+            <Button variant="ghost" size="icon" className="mx-auto text-secondary-foreground hover:bg-primary/10" onClick={toggleSidebar} aria-label="Expandir menú">
               <PanelLeftOpen className="w-4 h-4" />
             </Button>
           )}
@@ -381,7 +381,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
             type="button"
             onClick={logout}
             className={cn(
-              'w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition cursor-pointer',
+              'w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-secondary-foreground/75 hover:text-destructive hover:bg-destructive/10 transition cursor-pointer',
               sidebarCollapsed && 'justify-center px-0'
             )}
           >
@@ -392,28 +392,39 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-16 bg-card/90 backdrop-blur-md border-b border-border px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-16 bg-secondary/95 backdrop-blur-md border-b border-border px-6 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold font-display truncate">{headerInfo.title}</h1>
-            <p className="text-xs text-muted-foreground truncate">{headerInfo.subtitle}</p>
+            <h1 className="text-xl font-bold font-display text-primary truncate">{headerInfo.title}</h1>
+            <p className="text-xs text-secondary-foreground/75 truncate">{headerInfo.subtitle}</p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             {manualMode === 'desktop' && (
-              <Button variant="outline" size="sm" onClick={() => setManualMode('mobile')}>
-                <Smartphone className="w-4 h-4" />
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-background/80 border-border text-foreground hover:bg-background"
+                onClick={() => setManualMode('mobile')}
+              >
+                <Smartphone className="w-4 h-4 text-primary" />
                 <span>Vista Móvil</span>
               </Button>
             )}
-            <Button variant="outline" size="icon" onClick={toggleTheme} aria-label="Cambiar entre modo claro y oscuro">
-              {theme === 'light-smoke' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            <Button
+              variant="outline"
+              size="icon"
+              className="bg-background/80 border-border text-foreground hover:bg-background"
+              onClick={toggleTheme}
+              aria-label="Cambiar entre modo claro y oscuro"
+            >
+              {theme === 'light-smoke' ? <Moon className="w-4 h-4 text-primary" /> : <Sun className="w-4 h-4 text-primary" />}
             </Button>
-            <Button variant="accent" size="md" onClick={() => onNavigate('flows')}>
+            <Button variant="accent" size="md" onClick={() => onNavigate('flows')} className="font-bold shadow-sm">
               <GitBranch className="w-4 h-4" />
               <span>Programar Bot</span>
             </Button>
             {currentWorkspace && (
-              <Badge tone="soft" className="hidden xl:inline-flex py-1.5 px-3">
+              <Badge tone="soft" className="hidden xl:inline-flex py-1.5 px-3 bg-background/80 border border-border text-primary font-bold">
                 {currentWorkspace.name}
               </Badge>
             )}
