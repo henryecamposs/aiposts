@@ -1,7 +1,8 @@
 // Fecha y hora: 2026-11-29 07:39:30-04:00
 // Layout Dual Adaptativo: Desktop (Sidebar colapsable + Topbar) y Móvil /m (Bottom Bar + Bottom Drawer ≡) con Bots, Tienda y Suscripción
 
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Home,
   GitBranch,
@@ -28,6 +29,7 @@ import { AIPostsLogo } from '@/components/ui/AIPostsLogo';
 import { BottomDrawer, Button, Badge } from '@/components/ui/Primitives';
 import { useResponsiveMode } from '@/hooks/responsive/useResponsive';
 import { useSubscriptionQuery, useWorkspacesQuery } from '@/hooks/queries/useAppQueries';
+import { getDataProvider } from '@/services/data-client';
 import { cn } from '@/lib/cn';
 
 export type AppSectionId =
@@ -134,10 +136,27 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
     logout,
   } = useAppStore();
 
+  const queryClient = useQueryClient();
   const { data: workspaces = [] } = useWorkspacesQuery();
   const { data: subscription } = useSubscriptionQuery();
   const currentWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const headerInfo = SECTION_TITLES[activeSection];
+
+  useEffect(() => {
+    if (workspaces.length > 0 && !workspaces.some((w) => w.id === activeWorkspaceId)) {
+      setActiveWorkspaceId(workspaces[0].id);
+    }
+  }, [workspaces, activeWorkspaceId, setActiveWorkspaceId]);
+
+  const handleLogout = async () => {
+    try {
+      await getDataProvider().signOut();
+    } catch {
+      // continuar cerrando sesión local
+    }
+    queryClient.clear();
+    logout();
+  };
 
   const handleMobileDrawerNav = (id: AppSectionId) => {
     onNavigate(id);
@@ -289,7 +308,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
                 <Monitor className="w-4 h-4" />
                 <span>Vista Escritorio</span>
               </Button>
-              <Button variant="danger" size="sm" onClick={logout}>
+              <Button variant="danger" size="sm" onClick={handleLogout}>
                 <LogOut className="w-4 h-4" />
                 <span>Salir</span>
               </Button>
@@ -379,7 +398,7 @@ export const AdaptiveShell: React.FC<AdaptiveShellProps> = ({
           )}
           <button
             type="button"
-            onClick={logout}
+            onClick={handleLogout}
             className={cn(
               'w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-secondary-foreground/75 hover:text-destructive hover:bg-destructive/10 transition cursor-pointer',
               sidebarCollapsed && 'justify-center px-0'

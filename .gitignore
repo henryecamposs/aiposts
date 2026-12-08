@@ -15,5 +15,6 @@ apps/server/.env
 
 # Logs y temporales
 *.log
+.wrangler/
 .DS_Store
 Thumbs.db

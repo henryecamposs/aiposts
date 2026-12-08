@@ -1,7 +1,8 @@
 // Fecha y hora: 2026-11-28 08:50:00-04:00
 // Módulo Mensajes (Chat Omnicanal en vivo + Botón "Responder yo" + Perfil rápido del cliente)
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   Send,
@@ -14,9 +15,11 @@ import {
   MapPin,
   Plus,
   Info,
+  MessageSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { SocialChannelType } from '@aiposts/core';
+import { useAppStore, type SocialChannelType } from '@aiposts/core';
+import { getDataProvider } from '@/services/data-client';
 import {
   Badge,
   BottomDrawer,
@@ -44,6 +47,9 @@ const CHANNEL_FILTERS: Array<{ id: SocialChannelType | 'all'; label: string }> =
 ];
 
 export const InboxModule: React.FC = () => {
+  const queryClient = useQueryClient();
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
   const { isMobile } = useResponsiveMode();
   const [channelFilter, setChannelFilter] = useState<SocialChannelType | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -51,6 +57,7 @@ export const InboxModule: React.FC = () => {
   const [draftText, setDraftText] = useState('');
   const [newTag, setNewTag] = useState('');
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const { data: conversations = [] } = useConversationsQuery(channelFilter);
   const filtered = conversations.filter((c) => {
@@ -58,6 +65,7 @@ export const InboxModule: React.FC = () => {
     if (!q) return true;
     return (
       c.contact.fullName.toLowerCase().includes(q) ||
+      (c.contact.phone ?? '').toLowerCase().includes(q) ||
       c.lastMessagePreview.toLowerCase().includes(q)
     );
   });
@@ -72,23 +80,49 @@ export const InboxModule: React.FC = () => {
   const assignAgent = useAssignAgentMutation();
   const addTag = useAddTagMutation();
 
+  // Suscripción Supabase Realtime para recibir mensajes de WhatsApp / Kalixto al instante
+  useEffect(() => {
+    if (dataSource !== 'supabase' || !activeWorkspaceId) return;
+    const unsubscribe = getDataProvider().subscribeToInboxChanges(activeWorkspaceId, () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['messages'] });
+    });
+    return unsubscribe;
+  }, [activeWorkspaceId, dataSource, queryClient]);
+
+  // Scroll automático al último mensaje
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, activeConv?.id]);
+
   const handleSend = async (customText?: string) => {
-    if (!activeConv) return;
+    if (!activeConv || sendMessage.isPending) return;
     const text = (customText ?? draftText).trim();
     if (!text) return;
-    await sendMessage.mutateAsync({ conversationId: activeConv.id, text });
-    setDraftText('');
+    try {
+      await sendMessage.mutateAsync({ conversationId: activeConv.id, text });
+      setDraftText('');
+      if (dataSource === 'supabase' && activeConv.channel === 'whatsapp') {
+        toast.success('Enviado al WhatsApp del cliente (Kalixto pausado en este chat).');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
+    }
   };
 
   const handleTakeover = async () => {
     if (!activeConv) return;
     const nextPaused = !activeConv.botPaused;
-    await toggleBot.mutateAsync({ conversationId: activeConv.id, paused: nextPaused });
-    toast.success(
-      nextPaused
-        ? 'Ahora respondes tú directamente en este chat.'
-        : 'Asistente automático activado nuevamente.'
-    );
+    try {
+      await toggleBot.mutateAsync({ conversationId: activeConv.id, paused: nextPaused });
+      toast.success(
+        nextPaused
+          ? 'Kalixto pausado. Ahora respondes tú directamente en este chat.'
+          : 'Kalixto reactivado automáticamente para este chat.'
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo cambiar el estado del bot.');
+    }
   };
 
   const handleAddTag = async (e: React.FormEvent) => {
@@ -315,15 +349,16 @@ export const InboxModule: React.FC = () => {
                     : 'bg-card border border-border text-foreground rounded-bl-sm'
                 }`}
               >
-                <p>{m.text}</p>
+                <p className="whitespace-pre-wrap break-words">{m.text}</p>
               </div>
               <span className="text-[10px] text-muted-foreground mt-1 px-1">
-                {m.senderType === 'bot' ? 'Asistente · ' : m.senderType === 'agent' ? 'Tú · ' : ''}
+                {m.senderType === 'bot' ? 'Kalixto IA · ' : m.senderType === 'agent' ? 'Agente · ' : ''}
                 {m.sentAtLabel}
               </span>
             </div>
           );
         })}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* Respuesta sugerida + Composer */}
@@ -350,15 +385,34 @@ export const InboxModule: React.FC = () => {
           <Input
             value={draftText}
             onChange={(e) => setDraftText(e.target.value)}
-            placeholder="Escribe tu mensaje..."
+            placeholder={
+              activeConv.channel === 'whatsapp'
+                ? 'Responder directo al WhatsApp del cliente...'
+                : 'Escribe tu mensaje...'
+            }
+            disabled={sendMessage.isPending}
           />
-          <Button type="submit" variant="accent" size="icon" aria-label="Enviar mensaje">
+          <Button
+            type="submit"
+            variant="accent"
+            size="icon"
+            aria-label="Enviar mensaje"
+            disabled={sendMessage.isPending}
+          >
             <Send className="w-4 h-4" />
           </Button>
         </form>
       </div>
     </Card>
-  ) : null;
+  ) : (
+    <Card className="h-full flex flex-col items-center justify-center text-center gap-2 text-muted-foreground">
+      <MessageSquare className="w-10 h-10 text-primary/50" />
+      <p className="text-sm font-bold text-foreground">Sin conversaciones seleccionadas</p>
+      <p className="text-xs max-w-xs">
+        Cuando un cliente escriba por WhatsApp, Instagram o Facebook, aparecerá aquí en tiempo real.
+      </p>
+    </Card>
+  );
 
   if (isMobile) {
     return (

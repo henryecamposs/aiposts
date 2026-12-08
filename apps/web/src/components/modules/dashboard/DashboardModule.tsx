@@ -43,14 +43,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
   const kpis = [
     {
       label: 'Mensajes respondidos',
-      value: summary ? summary.automatedMessages24h.toLocaleString('es-VE') : '1.428',
-      pill: `+${summary?.messagesGrowthPercent ?? 24}%`,
+      value: summary ? summary.automatedMessages24h.toLocaleString('es-VE') : '0',
+      pill: `+${summary?.messagesGrowthPercent ?? 0}%`,
       pillTone: 'lime' as const,
       Icon: MessageSquare,
     },
     {
       label: 'Tasa de respuesta',
-      value: `${summary?.responseRatePercent ?? 89}%`,
+      value: `${summary?.responseRatePercent ?? 100}%`,
       pill: 'Rápida',
       pillTone: 'soft' as const,
       Icon: CheckCircle2,
@@ -64,7 +64,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
     },
     {
       label: 'Redes conectadas',
-      value: `${summary?.activeChannelsCount ?? 4}/${summary?.totalChannelsCount ?? 4}`,
+      value: `${summary?.activeChannelsCount ?? channels.filter((c) => c.status === 'connected').length}/${summary?.totalChannelsCount ?? channels.length}`,
       pill: 'Activas',
       pillTone: 'lime' as const,
       Icon: Share2,

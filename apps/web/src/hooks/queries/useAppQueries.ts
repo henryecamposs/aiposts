@@ -8,6 +8,7 @@ import {
   type BotVariable,
   type ConnectChannelInput,
   type Contact,
+  type CreateWorkspaceInput,
   type PaymentMethodConfig,
   type PublishQueueItem,
   type QueueBucket,
@@ -16,15 +17,39 @@ import {
   type StoreOrder,
   type StoreProduct,
   type UpdateContactCrmPatch,
+  type UpdateWorkspaceInput,
   type WebWidgetConfig,
 } from '@aiposts/core';
 import { getDataProvider } from '@/services/data-client';
 
 export function useWorkspacesQuery() {
   const dataSource = useAppStore((s) => s.dataSource);
+  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   return useQuery({
     queryKey: ['workspaces', dataSource],
     queryFn: () => getDataProvider().listWorkspaces(),
+    enabled: isAuthenticated,
+  });
+}
+
+export function useCreateWorkspaceMutation() {
+  const qc = useQueryClient();
+  const setActiveWorkspaceId = useAppStore((s) => s.setActiveWorkspaceId);
+  return useMutation({
+    mutationFn: (input: CreateWorkspaceInput) => getDataProvider().createWorkspace(input),
+    onSuccess: (created) => {
+      setActiveWorkspaceId(created.id);
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useUpdateWorkspaceMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: (input: UpdateWorkspaceInput) => getDataProvider().updateWorkspace(workspaceId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['workspaces'] }),
   });
 }
 
@@ -345,6 +370,8 @@ export function useConversationsQuery(channel: SocialChannelType | 'all' = 'all'
   return useQuery({
     queryKey: ['conversations', workspaceId, channel, dataSource],
     queryFn: () => getDataProvider().listConversations(workspaceId, channel),
+    enabled: Boolean(workspaceId),
+    refetchInterval: dataSource === 'supabase' ? 6000 : false,
   });
 }
 
@@ -354,6 +381,7 @@ export function useMessagesQuery(conversationId: string | null) {
     queryKey: ['messages', conversationId, dataSource],
     queryFn: () => (conversationId ? getDataProvider().listMessages(conversationId) : Promise.resolve([])),
     enabled: Boolean(conversationId),
+    refetchInterval: dataSource === 'supabase' ? 4000 : false,
   });
 }
 

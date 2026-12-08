@@ -1,5 +1,5 @@
-// Fecha y hora: 2026-11-28 08:55:00-04:00
-// Aplicación principal AIPosts (Dual Theme Smoke + Shell Adaptativo Desktop / y Móvil /m + React Query)
+// Fecha y hora: 2026-12-08 14:44:30-04:00
+// Aplicación principal AIPosts (Dual Theme Smoke + Supabase Auth + Shell Adaptativo Desktop / y Móvil /m + React Query)
 
 import React, { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,26 +17,71 @@ import { ChannelsModule } from '@/components/modules/channels/ChannelsModule';
 import { MagicConnectPage } from '@/components/modules/channels/MagicConnectPage';
 import { LegalPage } from '@/components/modules/legal/LegalPage';
 import { SettingsModule } from '@/components/modules/settings/SettingsModule';
-import { getEnvDefaults } from '@/services/data-client';
+import { AIPostsLogo } from '@/components/ui/AIPostsLogo';
+import { getDataProvider, getEnvDefaults } from '@/services/data-client';
 import { useResponsiveMode } from '@/hooks/responsive/useResponsive';
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      staleTime: 15_000,
       retry: 1,
     },
   },
 });
 
 const AppWorkspace: React.FC = () => {
-  const { theme, isAuthenticated, initEnvConfig } = useAppStore();
+  const {
+    theme,
+    dataSource,
+    isAuthenticated,
+    authChecked,
+    initEnvConfig,
+    setAuthSession,
+    setAuthChecked,
+  } = useAppStore();
   const { isMobile } = useResponsiveMode();
   const [activeSection, setActiveSection] = useState<AppSectionId>('dashboard');
 
+  // Inicializar configuración de entorno y restaurar sesión real de Supabase al arrancar
   useEffect(() => {
-    initEnvConfig(getEnvDefaults());
-  }, [initEnvConfig]);
+    const defaults = getEnvDefaults();
+    initEnvConfig(defaults);
+
+    if (defaults.defaultDataSource === 'mock') {
+      setAuthChecked(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const provider = getDataProvider(defaults.defaultDataSource);
+        const user = await provider.restoreSupabaseSession();
+        if (cancelled) return;
+        if (user) {
+          let wsId = useAppStore.getState().activeWorkspaceId;
+          try {
+            const workspaces = await provider.listWorkspaces();
+            if (!workspaces.some((w) => w.id === wsId) && workspaces[0]) {
+              wsId = workspaces[0].id;
+            }
+          } catch {
+            // Se resolverá al cargar workspaces
+          }
+          setAuthSession(user, wsId);
+        } else {
+          setAuthSession(null);
+        }
+      } catch {
+        if (!cancelled) setAuthChecked(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initEnvConfig, setAuthSession, setAuthChecked]);
 
   // Sincronización del tema en <html data-theme="...">
   useEffect(() => {
@@ -78,6 +123,17 @@ const AppWorkspace: React.FC = () => {
 
   if (currentPath === '/legal/terms') {
     return <LegalPage kind="terms" />;
+  }
+
+  if (!authChecked && dataSource === 'supabase') {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center gap-3 p-6">
+        <AIPostsLogo variant="full" size="lg" />
+        <p className="text-xs text-muted-foreground animate-pulse">
+          Verificando tu sesión y canales en vivo...
+        </p>
+      </div>
+    );
   }
 
   if (!isAuthenticated) {

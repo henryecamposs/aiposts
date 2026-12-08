@@ -161,6 +161,7 @@ ALTER TABLE public.connected_channels
   ADD COLUMN IF NOT EXISTS last_refreshed_at TIMESTAMPTZ;
 
 -- Actualizar vista pública segura (jamás expone encrypted_token al navegador)
+DROP VIEW IF EXISTS public.connected_channels_public;
 CREATE OR REPLACE VIEW public.connected_channels_public AS
 SELECT
   id,
@@ -169,6 +170,11 @@ SELECT
   account_name,
   handle,
   external_account_id,
+  meta_business_id,
+  waba_id,
+  phone_number_id,
+  ig_user_id,
+  page_id,
   status,
   auto_publish_enabled,
   bot_automation_enabled,

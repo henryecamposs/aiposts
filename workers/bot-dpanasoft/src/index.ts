@@ -1,0 +1,450 @@
+// Fecha y hora: 2026-12-08 14:32:00-04:00
+// Cloudflare Worker principal para Kalixto (botDpanaSoft): WhatsApp Cloud API + D1 + Puente Bidireccional Supabase CRM
+
+import { processInboundWhatsAppMessage } from './bot-engine';
+import {
+  resolveAuthorizedConversation,
+  syncContactAndConversation,
+  syncMessageRowToSupabase,
+  syncMessagesBatchToSupabase,
+  verifySupabaseUserJwt,
+  type SupabaseBridgeConfig,
+} from './supabase-sync';
+import { sendWhatsAppText, verifyMetaSignature } from './whatsapp-api';
+
+export interface Env {
+  DB: D1Database;
+  BOT_NAME: string;
+  COMPANY_NAME: string;
+  COMPANY_WEBSITE: string;
+  SALES_WHATSAPP_HUMAN: string;
+  BOT_WHATSAPP_NUMBER: string;
+  AIPOS_API_URL: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
+  DEFAULT_WORKSPACE_ID?: string;
+  META_WEBHOOK_VERIFY_TOKEN?: string;
+  META_APP_SECRET?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  GEMINI_API_KEY?: string;
+  ADMIN_API_KEY?: string;
+  ADMIN_REPORT_PIN?: string;
+}
+
+interface MetaWebhookPayload {
+  object?: string;
+  entry?: Array<{
+    id?: string;
+    changes?: Array<{
+      field?: string;
+      value?: {
+        metadata?: { phone_number_id?: string };
+        contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
+        messages?: Array<{
+          id?: string;
+          from?: string;
+          type?: string;
+          text?: { body?: string };
+          interactive?: {
+            type?: string;
+            button_reply?: { id?: string; title?: string };
+            list_reply?: { id?: string; title?: string };
+          };
+          button?: { text?: string; payload?: string };
+        }>;
+      };
+    }>;
+  }>;
+}
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-pin',
+};
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+  });
+}
+
+function getSbConfig(env: Env): SupabaseBridgeConfig {
+  return {
+    supabaseUrl: env.SUPABASE_URL,
+    supabaseSecretKey: env.SUPABASE_SECRET_KEY,
+    supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+    workspaceId: env.DEFAULT_WORKSPACE_ID ?? '11111111-1111-4111-8111-111111111111',
+  };
+}
+
+function isAuthorizedAdmin(req: Request, env: Env): boolean {
+  if (!env.ADMIN_API_KEY) return false;
+  return (req.headers.get('Authorization') ?? '') === `Bearer ${env.ADMIN_API_KEY}`;
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    const url = new URL(request.url);
+
+    // 1. Healthcheck
+    if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) {
+      const counts = await env.DB.prepare(
+        'SELECT (SELECT COUNT(*) FROM catalog_items WHERE is_active = 1) AS catalog_count, (SELECT COUNT(*) FROM contacts) AS contacts_count, (SELECT COUNT(*) FROM leads) AS leads_count'
+      ).first<{ catalog_count: number; contacts_count: number; leads_count: number }>();
+
+      return jsonResponse({
+        ok: true,
+        bot_name: env.BOT_NAME,
+        service: 'botDpanaSoft',
+        company: env.COMPANY_NAME,
+        bot_number: env.BOT_WHATSAPP_NUMBER,
+        sales_number: env.SALES_WHATSAPP_HUMAN,
+        whatsapp_configured: Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
+        supabase_bridge_configured: Boolean(env.SUPABASE_URL && env.SUPABASE_SECRET_KEY),
+        gemini_configured: Boolean(env.GEMINI_API_KEY),
+        kalixto_ai_provider: 'aipos-api',
+        admin_pin_configured: Boolean(env.ADMIN_REPORT_PIN),
+        d1_stats: counts ?? { catalog_count: 0, contacts_count: 0, leads_count: 0 },
+      });
+    }
+
+    // 2. Catálogo público desde D1
+    if (request.method === 'GET' && url.pathname === '/api/catalog') {
+      const res = await env.DB.prepare(
+        'SELECT slug, name, category, tagline, description, price_label, app_url, demo_url FROM catalog_items WHERE is_active = 1 ORDER BY sort_order ASC'
+      ).all();
+      return jsonResponse({ items: res.results ?? [] });
+    }
+
+    // 3. Leads protegidos
+    if (request.method === 'GET' && url.pathname === '/api/leads') {
+      if (!isAuthorizedAdmin(request, env)) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const res = await env.DB.prepare(
+        'SELECT l.id, l.interest_app, l.notes, l.status, l.created_at, c.name, c.phone, c.wa_id FROM leads l JOIN contacts c ON l.contact_id = c.id ORDER BY l.created_at DESC LIMIT 100'
+      ).all();
+      return jsonResponse({ leads: res.results ?? [] });
+    }
+
+    // 4. CRM AIPosts -> Enviar mensaje real a WhatsApp + guardar en Supabase y D1
+    if (request.method === 'POST' && url.pathname === '/api/crm/send-message') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      let body: { conversationId?: string; text?: string; senderType?: 'agent' | 'bot' };
+      try {
+        body = (await request.json()) as { conversationId?: string; text?: string; senderType?: 'agent' | 'bot' };
+      } catch {
+        return jsonResponse({ error: 'JSON inválido' }, 400);
+      }
+
+      const conversationId = String(body.conversationId ?? '').trim();
+      const text = String(body.text ?? '').trim();
+      const senderType = body.senderType === 'bot' ? 'bot' : 'agent';
+      if (!conversationId || !text) {
+        return jsonResponse({ error: 'conversationId y text son requeridos' }, 400);
+      }
+
+      const convInfo = await resolveAuthorizedConversation(sbCfg, authUser.userId, conversationId);
+      if (!convInfo) return jsonResponse({ error: 'Conversación no encontrada o sin permiso' }, 404);
+
+      const phoneId = env.WHATSAPP_PHONE_NUMBER_ID ?? '';
+      const waToken = env.WHATSAPP_ACCESS_TOKEN ?? '';
+      if (!phoneId || !waToken) {
+        return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
+      }
+
+      // Enviar realmente a WhatsApp si el canal es whatsapp
+      if (convInfo.channel === 'whatsapp') {
+        await sendWhatsAppText(phoneId, waToken, convInfo.waId, text);
+      }
+
+      // Guardar en Supabase y pausar el bot automáticamente si respondió un agente humano
+      const nowIso = new Date().toISOString();
+      const savedId = await syncMessageRowToSupabase(
+        { ...sbCfg, workspaceId: convInfo.workspaceId },
+        {
+          conversationId: convInfo.conversationId,
+          senderType,
+          text,
+          msgType: 'text',
+          sentAtIso: nowIso,
+        }
+      );
+
+      if (env.SUPABASE_URL && env.SUPABASE_SECRET_KEY) {
+        await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/conversations?id=eq.${convInfo.conversationId}`, {
+          method: 'PATCH',
+          headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            last_message_preview: text.slice(0, 180),
+            last_message_at: nowIso,
+            unread_count: 0,
+            ...(senderType === 'agent' ? { bot_paused: true, last_human_reply_at: nowIso } : {}),
+          }),
+        });
+      }
+
+      // Espejo en D1 para coherencia de informes #informe-hoy y pausa humana
+      if (convInfo.channel === 'whatsapp') {
+        const d1Conv = await env.DB.prepare(
+          'SELECT cv.id FROM conversations cv JOIN contacts c ON cv.contact_id = c.id WHERE c.wa_id = ?1'
+        )
+          .bind(convInfo.waId)
+          .first<{ id: string }>();
+        if (d1Conv) {
+          await env.DB.prepare(
+            "INSERT INTO messages (id, conversation_id, direction, msg_type, body) VALUES (?1, ?2, 'outbound', 'agent', ?3)"
+          )
+            .bind(crypto.randomUUID(), d1Conv.id, text.slice(0, 4000))
+            .run();
+          if (senderType === 'agent') {
+            await env.DB.prepare(
+              "UPDATE conversations SET last_human_reply_at = datetime('now'), last_message_at = datetime('now') WHERE id = ?1"
+            )
+              .bind(d1Conv.id)
+              .run();
+          }
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        id: savedId ?? crypto.randomUUID(),
+        conversationId: convInfo.conversationId,
+        senderType,
+        text,
+        sentAtIso: nowIso,
+        deliveredToWhatsApp: convInfo.channel === 'whatsapp',
+      });
+    }
+
+    // 5. CRM AIPosts -> Pausar / Reactivar bot Kalixto en tiempo real
+    if (request.method === 'POST' && url.pathname === '/api/crm/toggle-bot') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida' }, 401);
+
+      const body = (await request.json().catch(() => ({}))) as { conversationId?: string; paused?: boolean };
+      if (!body.conversationId || typeof body.paused !== 'boolean') {
+        return jsonResponse({ error: 'conversationId y paused son requeridos' }, 400);
+      }
+
+      const convInfo = await resolveAuthorizedConversation(sbCfg, authUser.userId, body.conversationId);
+      if (!convInfo) return jsonResponse({ error: 'Conversación no encontrada' }, 404);
+
+      if (env.SUPABASE_URL && env.SUPABASE_SECRET_KEY) {
+        await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/conversations?id=eq.${convInfo.conversationId}`, {
+          method: 'PATCH',
+          headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bot_paused: body.paused,
+            last_human_reply_at: body.paused ? new Date().toISOString() : null,
+          }),
+        });
+      }
+
+      await env.DB.prepare(
+        body.paused
+          ? "UPDATE conversations SET last_human_reply_at = datetime('now') WHERE contact_id IN (SELECT id FROM contacts WHERE wa_id = ?1)"
+          : 'UPDATE conversations SET last_human_reply_at = NULL WHERE contact_id IN (SELECT id FROM contacts WHERE wa_id = ?1)'
+      )
+        .bind(convInfo.waId)
+        .run();
+
+      return jsonResponse({ ok: true, conversationId: convInfo.conversationId, botPaused: body.paused });
+    }
+
+    // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
+    if (request.method === 'POST' && url.pathname === '/api/crm/backfill-d1') {
+      const pin = request.headers.get('x-admin-pin') ?? '';
+      if (!env.ADMIN_REPORT_PIN || pin !== env.ADMIN_REPORT_PIN) {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      const result = await backfillD1ToSupabase(env.DB, getSbConfig(env));
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    // 7. Meta Webhook Handshake (GET)
+    if (request.method === 'GET' && url.pathname === '/webhook') {
+      const mode = url.searchParams.get('hub.mode');
+      const token = url.searchParams.get('hub.verify_token');
+      const challenge = url.searchParams.get('hub.challenge');
+      const expected = env.META_WEBHOOK_VERIFY_TOKEN ?? 'dpanasoft_wa_verify_2026';
+
+      if (mode === 'subscribe' && token === expected && challenge) {
+        return new Response(challenge, { status: 200 });
+      }
+      return new Response('Forbidden', { status: 403 });
+    }
+
+    // 8. Meta Webhook Event Receiver (POST)
+    if (request.method === 'POST' && url.pathname === '/webhook') {
+      const rawBody = await request.text();
+      if (env.META_APP_SECRET) {
+        const valid = await verifyMetaSignature(
+          rawBody,
+          request.headers.get('x-hub-signature-256'),
+          env.META_APP_SECRET
+        );
+        if (!valid) {
+          console.warn(JSON.stringify({ event: 'webhook_invalid_signature' }));
+          return jsonResponse({ error: 'Invalid signature' }, 401);
+        }
+      }
+
+      let payload: MetaWebhookPayload;
+      try {
+        payload = JSON.parse(rawBody) as MetaWebhookPayload;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON' }, 400);
+      }
+
+      if (payload.object !== 'whatsapp_business_account') {
+        return jsonResponse({ received: true });
+      }
+
+      ctx.waitUntil(handleWebhookPayload(env, payload));
+      return jsonResponse({ received: true });
+    }
+
+    return jsonResponse({ error: 'Not Found' }, 404);
+  },
+} satisfies ExportedHandler<Env>;
+
+async function backfillD1ToSupabase(
+  db: D1Database,
+  sbCfg: SupabaseBridgeConfig
+): Promise<{ syncedContacts: number; syncedMessages: number }> {
+  const convsRes = await db
+    .prepare(
+      'SELECT cv.id AS d1_conv_id, cv.status, cv.last_message_at, c.id AS d1_contact_id, c.wa_id, c.name, c.phone FROM conversations cv JOIN contacts c ON cv.contact_id = c.id'
+    )
+    .all<{
+      d1_conv_id: string;
+      status: string;
+      last_message_at: string;
+      d1_contact_id: string;
+      wa_id: string;
+      name: string | null;
+      phone: string;
+    }>();
+
+  let syncedContacts = 0;
+  let syncedMessages = 0;
+
+  for (const row of convsRes.results ?? []) {
+    const msgsRes = await db
+      .prepare('SELECT id, wa_message_id, direction, msg_type, body, created_at FROM messages WHERE conversation_id = ?1 ORDER BY created_at ASC')
+      .bind(row.d1_conv_id)
+      .all<{
+        id: string;
+        wa_message_id: string | null;
+        direction: string;
+        msg_type: string;
+        body: string;
+        created_at: string;
+      }>();
+    const msgs = msgsRes.results ?? [];
+    const lastMsg = msgs[msgs.length - 1];
+    const lastIso = (lastMsg?.created_at ?? row.last_message_at).replace(' ', 'T') + 'Z';
+
+    const sbState = await syncContactAndConversation(sbCfg, {
+      waId: row.wa_id,
+      name: row.name,
+      phone: row.phone,
+      lastPreview: lastMsg?.body ?? 'Conversación WhatsApp',
+      lastMessageAtIso: lastIso,
+      incrementUnread: false,
+      kalixtoMode: row.status === 'kalixto_active',
+    });
+
+    if (!sbState) continue;
+    syncedContacts++;
+
+    const inserted = await syncMessagesBatchToSupabase(
+      sbCfg,
+      msgs.map((m) => ({
+        conversationId: sbState.conversationId,
+        senderType: m.direction === 'inbound' ? 'contact' : m.msg_type === 'agent' ? 'agent' : 'bot',
+        text: m.body,
+        msgType: m.msg_type,
+        externalMessageId: m.wa_message_id ?? `d1:${m.id}`,
+        sentAtIso: m.created_at.replace(' ', 'T') + 'Z',
+      }))
+    );
+    syncedMessages += inserted;
+  }
+
+  return { syncedContacts, syncedMessages };
+}
+
+async function handleWebhookPayload(env: Env, payload: MetaWebhookPayload): Promise<void> {
+  for (const entry of payload.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field === 'smb_message_echoes') {
+        const toWaId = change.value?.contacts?.[0]?.wa_id;
+        if (toWaId) {
+          await env.DB.prepare(
+            "UPDATE conversations SET last_human_reply_at = datetime('now') WHERE contact_id IN (SELECT id FROM contacts WHERE wa_id = ?1)"
+          )
+            .bind(toWaId)
+            .run();
+        }
+        continue;
+      }
+
+      if (change.field !== 'messages') continue;
+      const value = change.value;
+      if (!value?.messages?.length) continue;
+
+      const contactName = value.contacts?.[0]?.profile?.name ?? null;
+      const phoneNumberId = value.metadata?.phone_number_id ?? env.WHATSAPP_PHONE_NUMBER_ID;
+
+      for (const m of value.messages) {
+        if (!m.id || !m.from) continue;
+
+        let text = '';
+        let interactiveId: string | null = null;
+
+        if (m.type === 'text') {
+          text = m.text?.body ?? '';
+        } else if (m.type === 'interactive') {
+          interactiveId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null;
+          text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? '';
+        } else if (m.type === 'button') {
+          interactiveId = m.button?.payload ?? null;
+          text = m.button?.text ?? '';
+        } else {
+          text = `[Mensaje tipo ${m.type ?? 'desconocido'}]`;
+        }
+
+        await processInboundWhatsAppMessage(
+          env.DB,
+          {
+            ...env,
+            WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
+          },
+          {
+            waMessageId: m.id,
+            fromWaId: m.from,
+            contactName,
+            msgType: m.type ?? 'text',
+            text,
+            interactiveId,
+          }
+        );
+      }
+    }
+  }
+}

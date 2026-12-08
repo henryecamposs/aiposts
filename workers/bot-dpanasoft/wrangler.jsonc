@@ -1,0 +1,33 @@
+// Fecha y hora: 2026-12-06 18:52:00-04:00
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "botdpanasoft",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "botdpanasoft-db",
+      "database_id": "cc186800-aaba-4816-8c3b-20535cbf3d8e"
+    }
+  ],
+  "vars": {
+    "BOT_NAME": "Kalixto",
+    "COMPANY_NAME": "dPana Soft, C.A.",
+    "COMPANY_WEBSITE": "https://www.dpana.com.ve",
+    "SALES_WHATSAPP_HUMAN": "+58 416-6278467",
+    "BOT_WHATSAPP_NUMBER": "+58 414-7462136",
+    "AIPOS_API_URL": "https://aipos-api.vercel.app/v1/chat/completions",
+    "SUPABASE_URL": "https://vflwtjqgrlphequdhpwu.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_e61nyC2NxvGW9QgwURCzFQ_Gxt9hmMM",
+    "DEFAULT_WORKSPACE_ID": "11111111-1111-4111-8111-111111111111"
+  }
+}
