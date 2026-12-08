@@ -45,8 +45,16 @@ export const QueuesModule: React.FC<QueuesModuleProps> = ({ onNavigate }) => {
       toast.info('No hay publicaciones pendientes en este momento.');
       return;
     }
-    await publishNow.mutateAsync(nextPending.id);
-    toast.success(`"${nextPending.title}" se publicó en tus redes.`);
+    try {
+      const res = await publishNow.mutateAsync(nextPending.id);
+      toast.success(
+        res.permalink
+          ? `"${nextPending.title}" publicado en vivo: ${res.permalink}`
+          : `"${nextPending.title}" se publicó en tus redes.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo publicar.');
+    }
   };
 
   return (
@@ -125,9 +133,16 @@ export const QueuesModule: React.FC<QueuesModuleProps> = ({ onNavigate }) => {
             <Card key={item.id} interactive padding="none" className="overflow-hidden flex flex-col">
               {/* Vista previa superior */}
               <div
-                className={`h-32 bg-gradient-to-br ${item.mediaGradient} p-3.5 flex flex-col justify-between text-white`}
+                className={`h-32 bg-gradient-to-br ${item.mediaGradient} p-3.5 flex flex-col justify-between text-white relative overflow-hidden`}
               >
-                <div className="flex items-center justify-between gap-2">
+                {item.mediaUrl && (
+                  <img
+                    src={item.mediaUrl}
+                    alt={item.title}
+                    className="absolute inset-0 w-full h-full object-cover opacity-55"
+                  />
+                )}
+                <div className="relative z-10 flex items-center justify-between gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
                     {item.mediaPreviewLabel}
                   </span>
@@ -149,7 +164,7 @@ export const QueuesModule: React.FC<QueuesModuleProps> = ({ onNavigate }) => {
                       : 'Guardado'}
                   </Badge>
                 </div>
-                <div className="text-sm font-bold font-display line-clamp-1 drop-shadow-sm">
+                <div className="relative z-10 text-sm font-bold font-display line-clamp-1 drop-shadow-sm">
                   {item.title}
                 </div>
               </div>
@@ -191,9 +206,18 @@ export const QueuesModule: React.FC<QueuesModuleProps> = ({ onNavigate }) => {
                     <Button
                       variant="accent"
                       size="sm"
+                      disabled={publishNow.isPending}
                       onClick={async () => {
-                        await publishNow.mutateAsync(item.id);
-                        toast.success(`"${item.title}" publicado.`);
+                        try {
+                          const res = await publishNow.mutateAsync(item.id);
+                          toast.success(
+                            res.permalink
+                              ? `"${item.title}" publicado en Instagram: ${res.permalink}`
+                              : `"${item.title}" publicado.`
+                          );
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'No se pudo publicar.');
+                        }
                       }}
                     >
                       <Send className="w-3.5 h-3.5" />

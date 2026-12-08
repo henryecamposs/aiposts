@@ -2,8 +2,10 @@
 // Cloudflare Worker principal para Kalixto (botDpanaSoft): WhatsApp Cloud API + D1 + Puente Bidireccional Supabase CRM
 
 import { processInboundWhatsAppMessage } from './bot-engine';
+import { publishPhotoToInstagram } from './instagram-publish';
 import {
   resolveAuthorizedConversation,
+  resolveWorkspaceChannelForPublish,
   syncContactAndConversation,
   syncMessageRowToSupabase,
   syncMessagesBatchToSupabase,
@@ -28,6 +30,8 @@ export interface Env {
   META_APP_SECRET?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
+  META_IG_PUBLISH_TOKEN?: string;
+  META_IG_USER_ID?: string;
   GEMINI_API_KEY?: string;
   ADMIN_API_KEY?: string;
   ADMIN_REPORT_PIN?: string;
@@ -263,6 +267,106 @@ export default {
         .run();
 
       return jsonResponse({ ok: true, conversationId: convInfo.conversationId, botPaused: body.paused });
+    }
+
+    // 5b. CRM AIPosts -> Publicar en vivo en Instagram (y actualizar cola en Supabase)
+    if (request.method === 'POST' && url.pathname === '/api/crm/publish-social') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      let body: {
+        workspaceId?: string;
+        queueItemId?: string;
+        channels?: string[];
+        title?: string;
+        caption?: string;
+        hashtags?: string[];
+        imageUrl?: string;
+      };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: 'JSON inválido' }, 400);
+      }
+
+      const workspaceId = String(body.workspaceId || sbCfg.workspaceId).trim();
+      const channels = Array.isArray(body.channels) ? body.channels : ['instagram'];
+      const imageUrl = String(body.imageUrl ?? '').trim();
+      const captionParts = [
+        String(body.caption ?? '').trim() || String(body.title ?? '').trim(),
+        Array.isArray(body.hashtags) && body.hashtags.length ? body.hashtags.join(' ') : '',
+      ].filter(Boolean);
+      const fullCaption = captionParts.join('\n\n');
+
+      if (!imageUrl || !imageUrl.startsWith('https://')) {
+        return jsonResponse(
+          { error: 'Se requiere una URL HTTPS pública de imagen para publicar en Instagram.' },
+          400
+        );
+      }
+      if (!fullCaption) {
+        return jsonResponse({ error: 'El texto (caption) de la publicación es obligatorio.' }, 400);
+      }
+
+      const igChannel = await resolveWorkspaceChannelForPublish(
+        sbCfg,
+        authUser.userId,
+        workspaceId,
+        'instagram'
+      );
+      if (!igChannel.authorized) {
+        return jsonResponse({ error: 'Sin permisos sobre este workspace.' }, 403);
+      }
+
+      const results: Record<string, unknown> = {};
+      if (channels.includes('instagram')) {
+        const igUserId = igChannel.externalId || env.META_IG_USER_ID || '';
+        const igToken = igChannel.accessToken || env.META_IG_PUBLISH_TOKEN || '';
+        if (!igUserId || !igToken) {
+          return jsonResponse(
+            { error: 'Instagram Business no está configurado o falta el token permanente.' },
+            400
+          );
+        }
+        try {
+          const igRes = await publishPhotoToInstagram({
+            igUserId,
+            accessToken: igToken,
+            imageUrl,
+            caption: fullCaption,
+          });
+          results.instagram = igRes;
+        } catch (err) {
+          return jsonResponse(
+            { error: err instanceof Error ? err.message : 'Error publicando en Instagram.' },
+            502
+          );
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      if (body.queueItemId && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY) {
+        await fetch(
+          `${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/publish_queue?id=eq.${encodeURIComponent(body.queueItemId)}`,
+          {
+            method: 'PATCH',
+            headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bucket: 'history',
+              status: 'published',
+              media_url: imageUrl,
+              published_at: nowIso,
+            }),
+          }
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        publishedAtIso: nowIso,
+        results,
+      });
     }
 
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)

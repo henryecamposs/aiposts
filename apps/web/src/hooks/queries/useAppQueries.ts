@@ -477,6 +477,19 @@ export function useQueueMutations() {
       mutationFn: (item: Omit<PublishQueueItem, 'id'>) => getDataProvider().enqueuePost(item),
       onSuccess: invalidate,
     }),
+    publishDirect: useMutation({
+      mutationFn: (input: {
+        workspaceId: string;
+        channels: SocialChannelType[];
+        title: string;
+        caption: string;
+        hashtags: string[];
+        kind: PublishQueueItem['kind'];
+        format: PublishQueueItem['format'];
+        imageUrl: string;
+      }) => getDataProvider().publishPostDirect(input),
+      onSuccess: invalidate,
+    }),
     publishNow: useMutation({
       mutationFn: (id: string) => getDataProvider().publishQueueItemNow(id),
       onSuccess: invalidate,

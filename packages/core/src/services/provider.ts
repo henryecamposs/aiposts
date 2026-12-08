@@ -171,6 +171,17 @@ export interface IDataProvider {
   ): Promise<{ title: string; caption: string; hashtags: string[] }>;
   listQueue(workspaceId: string, bucket?: QueueBucket): Promise<PublishQueueItem[]>;
   enqueuePost(item: Omit<PublishQueueItem, 'id'>): Promise<PublishQueueItem>;
+  uploadPostMedia(workspaceId: string, file: Blob, fileName: string): Promise<string>;
+  publishPostDirect(input: {
+    workspaceId: string;
+    channels: SocialChannelType[];
+    title: string;
+    caption: string;
+    hashtags: string[];
+    kind: PublishQueueItem['kind'];
+    format: PublishQueueItem['format'];
+    imageUrl: string;
+  }): Promise<PublishQueueItem>;
   publishQueueItemNow(id: string): Promise<PublishQueueItem>;
   approveQueueItem(id: string): Promise<PublishQueueItem>;
   cloneQueueItem(id: string): Promise<PublishQueueItem>;
@@ -925,6 +936,43 @@ export class MockDataProvider implements IDataProvider {
     return created;
   }
 
+  async uploadPostMedia(_workspaceId: string, _file: Blob, fileName: string): Promise<string> {
+    return `https://aiposts.dpana.com.ve/demo-media/${encodeURIComponent(fileName)}`;
+  }
+
+  async publishPostDirect(input: {
+    workspaceId: string;
+    channels: SocialChannelType[];
+    title: string;
+    caption: string;
+    hashtags: string[];
+    kind: PublishQueueItem['kind'];
+    format: PublishQueueItem['format'];
+    imageUrl: string;
+  }): Promise<PublishQueueItem> {
+    const created: PublishQueueItem = {
+      id: `q-${Date.now()}`,
+      workspaceId: input.workspaceId,
+      bucket: 'history',
+      priorityTier: 'urgent_1m',
+      title: input.title,
+      caption: input.caption,
+      hashtags: input.hashtags,
+      kind: input.kind,
+      format: input.format,
+      mediaGradient: 'from-violet-600 to-indigo-500',
+      mediaPreviewLabel: `Imagen ${input.format}`,
+      mediaUrl: input.imageUrl,
+      channels: input.channels,
+      status: 'published',
+      scheduledLabel: 'Ahora mismo',
+      publishedAtLabel: `Publicado hoy, ${formatCaracasTime()}`,
+    };
+    this.queue.unshift(created);
+    this.persistToStorage();
+    return created;
+  }
+
   async publishQueueItemNow(id: string): Promise<PublishQueueItem> {
     const target = this.queue.find((q) => q.id === id);
     if (!target) throw new Error('Publicación no encontrada');
@@ -1184,7 +1232,11 @@ export class SupabaseDataProvider implements IDataProvider {
       kind: (row.kind as PublishQueueItem['kind']) ?? 'post',
       format: (row.format as PublishQueueItem['format']) ?? '1:1',
       mediaGradient: 'from-violet-600/30 via-fuchsia-500/20 to-emerald-500/20',
-      mediaPreviewLabel: row.media_url ? String(row.media_url) : 'Listo para publicar',
+      mediaPreviewLabel: row.media_url ? 'Imagen lista' : 'Listo para publicar',
+      mediaUrl:
+        row.media_url && String(row.media_url).startsWith('https://')
+          ? String(row.media_url)
+          : undefined,
       coverSecond: Number(row.cover_second ?? 0),
       channels: Array.isArray(row.channels) ? (row.channels as SocialChannelType[]) : ['instagram'],
       status,
@@ -2600,6 +2652,91 @@ export class SupabaseDataProvider implements IDataProvider {
     return (data ?? []).map((r) => this.mapQueueRow(r as Record<string, unknown>));
   }
 
+  async uploadPostMedia(workspaceId: string, file: Blob, fileName: string): Promise<string> {
+    const db = this.requireDb();
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const objectPath = `${workspaceId}/${Date.now()}_${safeName}`;
+    const contentType = file.type || (safeName.endsWith('.jpg') || safeName.endsWith('.jpeg') ? 'image/jpeg' : 'image/png');
+    const { error } = await db.storage
+      .from('aiposts-media')
+      .upload(objectPath, file, { contentType, upsert: true });
+    if (error) {
+      throw new Error(`No se pudo subir la imagen al almacenamiento: ${error.message}`);
+    }
+    const { data } = db.storage.from('aiposts-media').getPublicUrl(objectPath);
+    return data.publicUrl;
+  }
+
+  async publishPostDirect(input: {
+    workspaceId: string;
+    channels: SocialChannelType[];
+    title: string;
+    caption: string;
+    hashtags: string[];
+    kind: PublishQueueItem['kind'];
+    format: PublishQueueItem['format'];
+    imageUrl: string;
+  }): Promise<PublishQueueItem> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente para publicar.');
+    }
+
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/publish-social`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        workspaceId: input.workspaceId,
+        channels: input.channels,
+        title: input.title,
+        caption: input.caption,
+        hashtags: input.hashtags,
+        imageUrl: input.imageUrl,
+      }),
+    });
+
+    const pubPayload = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      publishedAtIso?: string;
+      results?: { instagram?: { id?: string; permalink?: string } };
+    };
+    if (!resp.ok || !pubPayload.ok) {
+      throw new Error(pubPayload.error ?? `Error publicando en redes (${resp.status}).`);
+    }
+
+    const nowIso = pubPayload.publishedAtIso ?? new Date().toISOString();
+    const { data, error } = await db
+      .from('publish_queue')
+      .insert({
+        workspace_id: input.workspaceId,
+        bucket: 'history',
+        priority_tier: 'urgent_1m',
+        title: input.title,
+        caption: input.caption,
+        hashtags: input.hashtags,
+        kind: input.kind,
+        format: input.format,
+        media_url: input.imageUrl,
+        cover_second: 0,
+        channels: input.channels,
+        status: 'published',
+        scheduled_at: nowIso,
+        published_at: nowIso,
+      })
+      .select('*')
+      .single();
+    if (error || !data) throw new Error(error?.message ?? 'Publicado en Instagram, pero error guardando historial.');
+    const mapped = this.mapQueueRow(data as Record<string, unknown>);
+    mapped.permalink = pubPayload.results?.instagram?.permalink;
+    return mapped;
+  }
+
   async enqueuePost(item: Omit<PublishQueueItem, 'id'>): Promise<PublishQueueItem> {
     const db = this.requireDb();
     const { data, error } = await db
@@ -2613,7 +2750,7 @@ export class SupabaseDataProvider implements IDataProvider {
         hashtags: item.hashtags,
         kind: item.kind,
         format: item.format,
-        media_url: item.mediaPreviewLabel,
+        media_url: item.mediaUrl ?? item.mediaPreviewLabel,
         cover_second: item.coverSecond ?? 0,
         channels: item.channels,
         status: item.status,
@@ -2627,6 +2764,52 @@ export class SupabaseDataProvider implements IDataProvider {
 
   async publishQueueItemNow(id: string): Promise<PublishQueueItem> {
     const db = this.requireDb();
+    const { data: itemRow, error: findErr } = await db
+      .from('publish_queue')
+      .select('*')
+      .eq('id', id)
+      .single();
+    if (findErr || !itemRow) throw new Error('Publicación no encontrada.');
+
+    const channels = Array.isArray(itemRow.channels) ? (itemRow.channels as string[]) : ['instagram'];
+    const mediaUrl = itemRow.media_url ? String(itemRow.media_url) : '';
+    let permalink: string | undefined;
+
+    if (channels.includes('instagram')) {
+      if (!mediaUrl.startsWith('https://')) {
+        throw new Error('Esta publicación no tiene una imagen HTTPS subida. Crea o sube una imagen primero.');
+      }
+      const { data: sessionData } = await db.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Tu sesión ha expirado.');
+
+      const resp = await fetch(`${this.botWorkerUrl}/api/crm/publish-social`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          workspaceId: String(itemRow.workspace_id),
+          queueItemId: id,
+          channels,
+          title: String(itemRow.title ?? ''),
+          caption: String(itemRow.caption ?? ''),
+          hashtags: Array.isArray(itemRow.hashtags) ? itemRow.hashtags : [],
+          imageUrl: mediaUrl,
+        }),
+      });
+      const pubPayload = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        results?: { instagram?: { permalink?: string } };
+      };
+      if (!resp.ok || !pubPayload.ok) {
+        throw new Error(pubPayload.error ?? `Error publicando en Instagram (${resp.status}).`);
+      }
+      permalink = pubPayload.results?.instagram?.permalink;
+    }
+
     const { data, error } = await db
       .from('publish_queue')
       .update({
@@ -2637,8 +2820,10 @@ export class SupabaseDataProvider implements IDataProvider {
       .eq('id', id)
       .select('*')
       .single();
-    if (error || !data) throw new Error(error?.message ?? 'No se pudo publicar.');
-    return this.mapQueueRow(data as Record<string, unknown>);
+    if (error || !data) throw new Error(error?.message ?? 'No se pudo actualizar la publicación.');
+    const mapped = this.mapQueueRow(data as Record<string, unknown>);
+    mapped.permalink = permalink;
+    return mapped;
   }
 
   async approveQueueItem(id: string): Promise<PublishQueueItem> {

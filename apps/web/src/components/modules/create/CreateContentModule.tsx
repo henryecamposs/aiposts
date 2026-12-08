@@ -1,7 +1,7 @@
 // Fecha y hora: 2026-11-28 08:51:00-04:00
 // Módulo Crear Publicación & Videos Cortos (cero jerga técnica, sin etiqueta /brag, vista previa en vivo y envío a cola)
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   Image as ImageIcon,
@@ -14,6 +14,8 @@ import {
   Music,
   Check,
   Play,
+  Upload,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -26,6 +28,7 @@ import {
 } from '@aiposts/core';
 import { Badge, Button, Card, Input, Textarea } from '@/components/ui/Primitives';
 import { useQueueMutations, useStudioDraftQuery } from '@/hooks/queries/useAppQueries';
+import { renderPostCardToJpegBlob } from '@/lib/post-canvas-renderer';
 import { getDataProvider } from '@/services/data-client';
 
 interface CreateContentModuleProps {
@@ -38,8 +41,10 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
   onQueued,
 }) => {
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
   const { data: initialDraft } = useStudioDraftQuery();
-  const { enqueue } = useQueueMutations();
+  const { enqueue, publishDirect } = useQueueMutations();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [kind, setKind] = useState<ContentKind>(initialKind);
   const [format, setFormat] = useState<ContentFormat>(initialKind === 'video' ? '9:16' : '4:5');
@@ -47,12 +52,15 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
   const [title, setTitle] = useState('Controla tus ventas desde el celular');
   const [caption, setCaption] = useState('');
   const [hashtagsText, setHashtagsText] = useState('#ventas #negocios #novedad');
-  const [channels, setChannels] = useState<SocialChannelType[]>(['instagram', 'facebook', 'tiktok']);
+  const [channels, setChannels] = useState<SocialChannelType[]>(['instagram', 'facebook']);
   const [includeVoice, setIncludeVoice] = useState(true);
   const [includeMusic, setIncludeMusic] = useState(true);
   const [coverSecond, setCoverSecond] = useState(2);
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [customImageFile, setCustomImageFile] = useState<File | null>(null);
+  const [customImagePreview, setCustomImagePreview] = useState<string | null>(null);
 
   useEffect(() => {
     setKind(initialKind);
@@ -89,6 +97,56 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
     }
   };
 
+  const resolvePublicImageUrl = async (): Promise<string> => {
+    const provider = getDataProvider();
+    if (customImageFile) {
+      return provider.uploadPostMedia(activeWorkspaceId, customImageFile, customImageFile.name);
+    }
+    const jpegBlob = await renderPostCardToJpegBlob({
+      title: title.trim() || 'dPana Soft, C.A.',
+      caption: caption.trim() || ideaInput.trim() || 'Automatiza tu negocio con AIPOS Suite',
+      format,
+      brandLabel: '@dpanasoftve · dPana Soft',
+    });
+    return provider.uploadPostMedia(activeWorkspaceId, jpegBlob, `post-${Date.now()}.jpg`);
+  };
+
+  const handlePublishNowLive = async () => {
+    if (channels.length === 0) {
+      toast.error('Elige al menos una red social.');
+      return;
+    }
+    const hashtags = hashtagsText
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    setIsPublishing(true);
+    try {
+      const imageUrl = await resolvePublicImageUrl();
+      const published = await publishDirect.mutateAsync({
+        workspaceId: activeWorkspaceId,
+        channels,
+        title: title.trim() || 'Nueva publicación',
+        caption: caption.trim() || ideaInput.trim() || '¡Mira nuestra nueva publicación!',
+        hashtags,
+        kind,
+        format,
+        imageUrl,
+      });
+      toast.success(
+        published.permalink
+          ? `¡Publicado en vivo en Instagram! (${published.permalink})`
+          : '¡Publicado en vivo en Instagram!'
+      );
+      onQueued?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo publicar en redes.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   const handleSendToQueue = async (bucket: QueueBucket, priorityTier: PriorityTier, label: string) => {
     if (channels.length === 0) {
       toast.error('Elige al menos una red social.');
@@ -99,34 +157,43 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
       .map((t) => t.trim())
       .filter(Boolean);
 
-    await enqueue.mutateAsync({
-      workspaceId: activeWorkspaceId,
-      bucket,
-      priorityTier,
-      title: title.trim() || 'Nueva publicación',
-      caption: caption.trim() || ideaInput.trim() || '¡Mira nuestra nueva publicación!',
-      hashtags,
-      kind,
-      format,
-      mediaGradient:
-        kind === 'video'
-          ? 'from-violet-600 via-purple-500 to-lime-400'
-          : 'from-violet-600 to-indigo-500',
-      mediaPreviewLabel:
-        kind === 'video' ? 'Video • 18 seg' : kind === 'carousel' ? 'Carrusel • 4 fotos' : `Imagen ${format}`,
-      coverSecond: kind === 'video' ? coverSecond : undefined,
-      channels,
-      status: 'ready',
-      scheduledLabel: label,
-      countdownLabel: bucket === 'urgent' ? 'En 1 min' : bucket === 'immediate' ? 'En 5 min' : bucket === 'scheduled' ? 'En 5 horas' : undefined,
-    });
+    setIsPublishing(true);
+    try {
+      const mediaUrl = dataSource === 'supabase' ? await resolvePublicImageUrl() : undefined;
+      await enqueue.mutateAsync({
+        workspaceId: activeWorkspaceId,
+        bucket,
+        priorityTier,
+        title: title.trim() || 'Nueva publicación',
+        caption: caption.trim() || ideaInput.trim() || '¡Mira nuestra nueva publicación!',
+        hashtags,
+        kind,
+        format,
+        mediaGradient:
+          kind === 'video'
+            ? 'from-violet-600 via-purple-500 to-lime-400'
+            : 'from-violet-600 to-indigo-500',
+        mediaPreviewLabel:
+          kind === 'video' ? 'Video • 18 seg' : kind === 'carousel' ? 'Carrusel • 4 fotos' : `Imagen ${format}`,
+        mediaUrl,
+        coverSecond: kind === 'video' ? coverSecond : undefined,
+        channels,
+        status: 'ready',
+        scheduledLabel: label,
+        countdownLabel: bucket === 'urgent' ? 'En 1 min' : bucket === 'immediate' ? 'En 5 min' : bucket === 'scheduled' ? 'En 5 horas' : undefined,
+      });
 
-    toast.success(
-      bucket === 'repository'
-        ? 'Guardado en tus borradores.'
-        : `Tu ${kind === 'video' ? 'video' : 'publicación'} quedó listo (${label}).`
-    );
-    onQueued?.();
+      toast.success(
+        bucket === 'repository'
+          ? 'Guardado en tus borradores.'
+          : `Tu ${kind === 'video' ? 'video' : 'publicación'} quedó listo (${label}).`
+      );
+      onQueued?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo programar la publicación.');
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
   return (
@@ -276,9 +343,20 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
               format === '9:16' ? 'max-w-[230px] aspect-[9/16]' : format === '4:5' ? 'max-w-[280px] aspect-[4/5]' : 'max-w-[290px] aspect-square'
             } rounded-3xl bg-gradient-to-br from-violet-600 via-purple-600 to-lime-400 p-5 text-white flex flex-col justify-between shadow-lg relative overflow-hidden`}
           >
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-1 rounded-full bg-black/25 backdrop-blur-sm text-[10px] font-bold">
-                {kind === 'video' ? `Escena ${activeSceneIndex + 1} · ${currentScene?.label ?? 'Inicio'}` : 'Vista previa'}
+            {customImagePreview && (
+              <img
+                src={customImagePreview}
+                alt="Vista previa subida"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-sm text-[10px] font-bold">
+                {kind === 'video'
+                  ? `Escena ${activeSceneIndex + 1} · ${currentScene?.label ?? 'Inicio'}`
+                  : customImagePreview
+                    ? 'Imagen propia'
+                    : 'Arte IA automático'}
               </span>
               {kind === 'video' && (
                 <span className="w-8 h-8 rounded-full bg-accent text-accent-foreground flex items-center justify-center">
@@ -287,19 +365,59 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xl font-extrabold font-display leading-tight drop-shadow-sm">
-                {kind === 'video' && currentScene ? currentScene.headline : title}
+            {!customImagePreview && (
+              <div className="relative z-10 space-y-1.5">
+                <div className="text-xl font-extrabold font-display leading-tight drop-shadow-sm">
+                  {kind === 'video' && currentScene ? currentScene.headline : title}
+                </div>
+                <p className="text-xs text-white/90 leading-snug">
+                  {kind === 'video' && currentScene ? currentScene.subtitle : caption.slice(0, 90)}
+                </p>
               </div>
-              <p className="text-xs text-white/90 leading-snug">
-                {kind === 'video' && currentScene ? currentScene.subtitle : caption.slice(0, 90)}
-              </p>
-            </div>
+            )}
 
-            <div className="flex items-center justify-between text-[11px] font-semibold bg-black/25 backdrop-blur-sm rounded-xl px-3 py-2">
+            <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold bg-black/35 backdrop-blur-sm rounded-xl px-3 py-2">
               <span>Comenta "INFO"</span>
               <span className="text-accent font-bold">Ver más →</span>
             </div>
+          </div>
+
+          <div className="w-full flex items-center justify-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setCustomImageFile(f);
+                setCustomImagePreview(URL.createObjectURL(f));
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{customImageFile ? 'Cambiar imagen' : 'Subir imagen propia'}</span>
+            </Button>
+            {customImagePreview && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCustomImageFile(null);
+                  setCustomImagePreview(null);
+                }}
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Usar Arte IA</span>
+              </Button>
+            )}
           </div>
 
           {/* Tira de Escenas + Selector de Portada para Videos */}
@@ -354,16 +472,18 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
                 variant="accent"
                 size="lg"
                 className="w-full justify-start"
-                onClick={() => handleSendToQueue('urgent', 'urgent_1m', 'En 1 minuto')}
+                disabled={isPublishing}
+                onClick={handlePublishNowLive}
               >
                 <Send className="w-4 h-4" />
-                <span>Publicar ahora (1 min)</span>
+                <span>{isPublishing ? 'Publicando...' : 'Publicar ahora en vivo'}</span>
               </Button>
 
               <Button
                 variant="primary"
                 size="lg"
                 className="w-full justify-start"
+                disabled={isPublishing}
                 onClick={() => handleSendToQueue('immediate', 'immediate_5m', 'En 5 minutos')}
               >
                 <Clock className="w-4 h-4" />
@@ -374,6 +494,7 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
                 variant="secondary"
                 size="lg"
                 className="w-full justify-start"
+                disabled={isPublishing}
                 onClick={() => handleSendToQueue('scheduled', 'scheduled_5h', 'Hoy más tarde')}
               >
                 <Clock className="w-4 h-4" />
@@ -384,6 +505,7 @@ export const CreateContentModule: React.FC<CreateContentModuleProps> = ({
                 variant="outline"
                 size="lg"
                 className="w-full justify-start"
+                disabled={isPublishing}
                 onClick={() => handleSendToQueue('repository', 'scheduled_5h', 'Guardado')}
               >
                 <Bookmark className="w-4 h-4" />

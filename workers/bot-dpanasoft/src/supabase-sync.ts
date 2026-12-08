@@ -332,3 +332,57 @@ export async function resolveAuthorizedConversation(
     phone: contact.phone || `+${waId}`,
   };
 }
+
+/**
+ * Verifica pertenencia del usuario autenticado al workspace y obtiene credenciales del canal (ej. Instagram).
+ */
+export async function resolveWorkspaceChannelForPublish(
+  cfg: SupabaseBridgeConfig,
+  userId: string,
+  workspaceId: string,
+  channelType: 'instagram' | 'facebook'
+): Promise<{
+  authorized: boolean;
+  externalId: string | null;
+  accessToken: string | null;
+  handle: string | null;
+}> {
+  if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) {
+    return { authorized: false, externalId: null, accessToken: null, handle: null };
+  }
+  const base = cfg.supabaseUrl.replace(/\/$/, '');
+  const h = sbHeaders(cfg.supabaseSecretKey);
+
+  const memRes = await fetch(
+    `${base}/rest/v1/workspace_members?workspace_id=eq.${encodeURIComponent(workspaceId)}&user_id=eq.${encodeURIComponent(userId)}&select=role`,
+    { headers: h }
+  );
+  const memRows = (await memRes.json().catch(() => [])) as Array<{ role: string }>;
+  if (!Array.isArray(memRows) || !memRows.length) {
+    return { authorized: false, externalId: null, accessToken: null, handle: null };
+  }
+
+  const chRes = await fetch(
+    `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(workspaceId)}&type=eq.${channelType}&select=external_account_id,ig_user_id,page_id,encrypted_token,handle`,
+    { headers: h }
+  );
+  const chRows = (await chRes.json().catch(() => [])) as Array<{
+    external_account_id?: string | null;
+    ig_user_id?: string | null;
+    page_id?: string | null;
+    encrypted_token?: string | null;
+    handle?: string | null;
+  }>;
+  const ch = chRows[0];
+  const externalId =
+    channelType === 'instagram'
+      ? ch?.ig_user_id || ch?.external_account_id || null
+      : ch?.page_id || ch?.external_account_id || null;
+
+  return {
+    authorized: true,
+    externalId,
+    accessToken: ch?.encrypted_token || null,
+    handle: ch?.handle || null,
+  };
+}

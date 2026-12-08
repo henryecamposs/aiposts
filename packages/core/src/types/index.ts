@@ -240,6 +240,8 @@ export interface PublishQueueItem {
   format: ContentFormat;
   mediaGradient: string;
   mediaPreviewLabel: string;
+  mediaUrl?: string;
+  permalink?: string;
   coverSecond?: number;
   channels: SocialChannelType[];
   status: 'ready' | 'pending_review' | 'published' | 'paused';
