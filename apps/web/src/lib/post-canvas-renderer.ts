@@ -111,14 +111,14 @@ export async function renderPostCardToJpegBlob(params: {
   ctx.fill();
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 34px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('Escríbenos "INFO" al DM o WhatsApp', pad + 38, barY + 68);
+  ctx.font = 'bold 30px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('Comenta "INFO" o DM', pad + 34, barY + 66);
 
   ctx.fillStyle = '#BEF264';
-  ctx.font = '800 34px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.font = '800 30px system-ui, -apple-system, Segoe UI, sans-serif';
   const cta = 'dpana.com.ve →';
   const ctaW = ctx.measureText(cta).width;
-  ctx.fillText(cta, width - pad - 38 - ctaW, barY + 68);
+  ctx.fillText(cta, width - pad - 34 - ctaW, barY + 66);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
