@@ -80,14 +80,26 @@ export const InboxModule: React.FC = () => {
   const assignAgent = useAssignAgentMutation();
   const addTag = useAddTagMutation();
 
-  // Suscripción Supabase Realtime para recibir mensajes de WhatsApp / Kalixto al instante
+  // Suscripción Supabase Realtime + Sincronización periódica de Messenger / Instagram DM
   useEffect(() => {
     if (dataSource !== 'supabase' || !activeWorkspaceId) return;
-    const unsubscribe = getDataProvider().subscribeToInboxChanges(activeWorkspaceId, () => {
+    const provider = getDataProvider();
+    const refresh = () => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
       queryClient.invalidateQueries({ queryKey: ['messages'] });
-    });
-    return unsubscribe;
+    };
+    const unsubscribe = provider.subscribeToInboxChanges(activeWorkspaceId, refresh);
+    const runSocialSync = () => {
+      void provider.syncSocialInbox(activeWorkspaceId).then((res) => {
+        if (res.messenger > 0 || res.instagram > 0) refresh();
+      });
+    };
+    runSocialSync();
+    const timer = window.setInterval(runSocialSync, 30_000);
+    return () => {
+      unsubscribe();
+      window.clearInterval(timer);
+    };
   }, [activeWorkspaceId, dataSource, queryClient]);
 
   // Scroll automático al último mensaje
@@ -102,8 +114,14 @@ export const InboxModule: React.FC = () => {
     try {
       await sendMessage.mutateAsync({ conversationId: activeConv.id, text });
       setDraftText('');
-      if (dataSource === 'supabase' && activeConv.channel === 'whatsapp') {
-        toast.success('Enviado al WhatsApp del cliente (Kalixto pausado en este chat).');
+      if (dataSource === 'supabase') {
+        const label =
+          activeConv.channel === 'whatsapp'
+            ? 'WhatsApp'
+            : activeConv.channel === 'instagram'
+              ? 'Instagram DM'
+              : 'Facebook Messenger';
+        toast.success(`Enviado por ${label} (asistente pausado en este chat).`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
@@ -388,7 +406,9 @@ export const InboxModule: React.FC = () => {
             placeholder={
               activeConv.channel === 'whatsapp'
                 ? 'Responder directo al WhatsApp del cliente...'
-                : 'Escribe tu mensaje...'
+                : activeConv.channel === 'instagram'
+                  ? 'Responder directo al DM de Instagram...'
+                  : 'Responder directo al Messenger de Facebook...'
             }
             disabled={sendMessage.isPending}
           />

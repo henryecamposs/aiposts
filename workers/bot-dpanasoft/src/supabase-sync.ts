@@ -28,6 +28,7 @@ function sbHeaders(secretKey: string, extra?: Record<string, string>): Record<st
 export async function syncContactAndConversation(
   cfg: SupabaseBridgeConfig,
   params: {
+    channel?: 'whatsapp' | 'instagram' | 'facebook';
     waId: string;
     name: string | null;
     phone: string;
@@ -41,11 +42,12 @@ export async function syncContactAndConversation(
   if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) return null;
   const base = cfg.supabaseUrl.replace(/\/$/, '');
   const h = sbHeaders(cfg.supabaseSecretKey);
+  const ch = params.channel ?? 'whatsapp';
 
   try {
     // 1. Buscar o crear contacto
     const findContactRes = await fetch(
-      `${base}/rest/v1/contacts?workspace_id=eq.${cfg.workspaceId}&primary_channel=eq.whatsapp&external_id=eq.${encodeURIComponent(params.waId)}&select=id,tags,full_name`,
+      `${base}/rest/v1/contacts?workspace_id=eq.${cfg.workspaceId}&primary_channel=eq.${ch}&external_id=eq.${encodeURIComponent(params.waId)}&select=id,tags,full_name`,
       { headers: h }
     );
     const existingContacts = (await findContactRes.json()) as Array<{
@@ -54,11 +56,12 @@ export async function syncContactAndConversation(
       full_name?: string;
     }>;
 
+    const defaultTag = ch === 'whatsapp' ? 'WhatsApp' : ch === 'instagram' ? 'Instagram' : 'Facebook';
     let contactId: string;
     if (Array.isArray(existingContacts) && existingContacts.length > 0) {
       contactId = existingContacts[0].id;
       const mergedTags = Array.from(
-        new Set([...(existingContacts[0].tags ?? ['WhatsApp']), ...(params.tagToAdd ? [params.tagToAdd] : [])])
+        new Set([...(existingContacts[0].tags ?? [defaultTag]), ...(params.tagToAdd ? [params.tagToAdd] : [])])
       );
       await fetch(`${base}/rest/v1/contacts?id=eq.${contactId}`, {
         method: 'PATCH',
@@ -78,10 +81,10 @@ export async function syncContactAndConversation(
           workspace_id: cfg.workspaceId,
           full_name: params.name || params.phone,
           handle: params.phone,
-          primary_channel: 'whatsapp',
+          primary_channel: ch,
           external_id: params.waId,
-          phone: params.phone,
-          tags: params.tagToAdd ? ['WhatsApp', params.tagToAdd] : ['WhatsApp'],
+          phone: ch === 'whatsapp' ? params.phone : null,
+          tags: params.tagToAdd ? [defaultTag, params.tagToAdd] : [defaultTag],
           crm_categories: ['lead'],
           subscribed: true,
           last_inbound_at: params.lastMessageAtIso ?? new Date().toISOString(),
@@ -94,7 +97,7 @@ export async function syncContactAndConversation(
 
     // 2. Buscar o crear conversación
     const findConvRes = await fetch(
-      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.whatsapp&select=id,bot_paused,unread_count`,
+      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&select=id,bot_paused,unread_count`,
       { headers: h }
     );
     const existingConvs = (await findConvRes.json()) as Array<{
@@ -125,7 +128,7 @@ export async function syncContactAndConversation(
       body: JSON.stringify({
         workspace_id: cfg.workspaceId,
         contact_id: contactId,
-        channel: 'whatsapp',
+        channel: ch,
         status: 'open',
         bot_paused: false,
         unread_count: params.incrementUnread ? 1 : 0,
@@ -319,8 +322,8 @@ export async function resolveAuthorizedConversation(
   const contact = contactRows[0];
   if (!contact) return null;
 
-  const rawPhone = contact.external_id || contact.phone || contact.handle || '';
-  const waId = rawPhone.replace(/[^\d]/g, '');
+  const rawId = contact.external_id || contact.phone || contact.handle || '';
+  const waId = conv.channel === 'whatsapp' ? rawId.replace(/[^\d]/g, '') : rawId.trim();
   if (!waId) return null;
 
   return {
@@ -329,7 +332,7 @@ export async function resolveAuthorizedConversation(
     contactId: contact.id,
     channel: conv.channel,
     waId,
-    phone: contact.phone || `+${waId}`,
+    phone: contact.phone || (conv.channel === 'whatsapp' ? `+${waId}` : waId),
   };
 }
 

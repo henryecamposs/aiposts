@@ -102,6 +102,7 @@ export interface IDataProvider {
   restoreSupabaseSession(): Promise<AppUser | null>;
   signOut(): Promise<void>;
   subscribeToInboxChanges(workspaceId: string, onChange: () => void): () => void;
+  syncSocialInbox(workspaceId: string): Promise<{ messenger: number; instagram: number }>;
   listChannels(workspaceId: string): Promise<ConnectedChannel[]>;
   toggleChannelConnection(channelId: string): Promise<ConnectedChannel>;
   connectChannelWithProvider(input: ConnectChannelInput): Promise<ConnectedChannel>;
@@ -370,6 +371,10 @@ export class MockDataProvider implements IDataProvider {
 
   subscribeToInboxChanges(_workspaceId: string, _onChange: () => void): () => void {
     return () => undefined;
+  }
+
+  async syncSocialInbox(_workspaceId: string): Promise<{ messenger: number; instagram: number }> {
+    return { messenger: 0, instagram: 0 };
   }
 
   async getDashboardSummary(workspaceId: string): Promise<DashboardSummary> {
@@ -1328,6 +1333,33 @@ export class SupabaseDataProvider implements IDataProvider {
 
     return () => {
       void this.client?.removeChannel(channel);
+    };
+  }
+
+  async syncSocialInbox(workspaceId: string): Promise<{ messenger: number; instagram: number }> {
+    if (!isValidUuid(workspaceId) || !this.client || !this.botWorkerUrl) {
+      return { messenger: 0, instagram: 0 };
+    }
+    const { data: sessionData } = await this.client.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return { messenger: 0, instagram: 0 };
+
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/sync-social-inbox`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ workspaceId }),
+    });
+    if (!resp.ok) return { messenger: 0, instagram: 0 };
+    const json = (await resp.json().catch(() => ({}))) as {
+      messenger?: { syncedMessages?: number };
+      instagram?: { syncedMessages?: number };
+    };
+    return {
+      messenger: Number(json.messenger?.syncedMessages ?? 0),
+      instagram: Number(json.instagram?.syncedMessages ?? 0),
     };
   }
 

@@ -4,6 +4,11 @@
 import { processInboundWhatsAppMessage } from './bot-engine';
 import { publishPhotoToInstagram } from './instagram-publish';
 import {
+  fetchPageAccessToken,
+  sendMetaSocialMessage,
+  syncPageSocialInbox,
+} from './meta-social-messaging';
+import {
   resolveAuthorizedConversation,
   resolveWorkspaceChannelForPublish,
   syncContactAndConversation,
@@ -32,6 +37,7 @@ export interface Env {
   WHATSAPP_PHONE_NUMBER_ID?: string;
   META_IG_PUBLISH_TOKEN?: string;
   META_IG_USER_ID?: string;
+  META_PAGE_ID?: string;
   GEMINI_API_KEY?: string;
   ADMIN_API_KEY?: string;
   ADMIN_REPORT_PIN?: string;
@@ -41,6 +47,16 @@ interface MetaWebhookPayload {
   object?: string;
   entry?: Array<{
     id?: string;
+    messaging?: Array<{
+      sender?: { id?: string };
+      recipient?: { id?: string };
+      timestamp?: number;
+      message?: {
+        mid?: string;
+        text?: string;
+        is_echo?: boolean;
+      };
+    }>;
     changes?: Array<{
       field?: string;
       value?: {
@@ -164,13 +180,32 @@ export default {
 
       const phoneId = env.WHATSAPP_PHONE_NUMBER_ID ?? '';
       const waToken = env.WHATSAPP_ACCESS_TOKEN ?? '';
-      if (!phoneId || !waToken) {
-        return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
-      }
 
-      // Enviar realmente a WhatsApp si el canal es whatsapp
+      // Enviar realmente según el canal (WhatsApp Cloud API, Facebook Messenger o Instagram Direct)
       if (convInfo.channel === 'whatsapp') {
+        if (!phoneId || !waToken) {
+          return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
+        }
         await sendWhatsAppText(phoneId, waToken, convInfo.waId, text);
+      } else if (convInfo.channel === 'facebook' || convInfo.channel === 'instagram') {
+        const fbChannel = await resolveWorkspaceChannelForPublish(
+          sbCfg,
+          authUser.userId,
+          convInfo.workspaceId,
+          'facebook'
+        );
+        const pageId = fbChannel.externalId || env.META_PAGE_ID || '1435390822995576';
+        const sysToken = fbChannel.accessToken || env.META_IG_PUBLISH_TOKEN || '';
+        if (!pageId || !sysToken) {
+          return jsonResponse({ error: 'Canal de Meta (Facebook/Instagram) no configurado.' }, 400);
+        }
+        const pageToken = await fetchPageAccessToken(pageId, sysToken);
+        await sendMetaSocialMessage({
+          pageId,
+          pageAccessToken: pageToken,
+          recipientId: convInfo.waId,
+          text,
+        });
       }
 
       // Guardar en Supabase y pausar el bot automáticamente si respondió un agente humano
@@ -369,6 +404,38 @@ export default {
       });
     }
 
+    // 5c. CRM AIPosts -> Sincronizar bandeja de Facebook Messenger e Instagram Direct vía Graph API
+    if (request.method === 'POST' && url.pathname === '/api/crm/sync-social-inbox') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      const body = (await request.json().catch(() => ({}))) as { workspaceId?: string };
+      const workspaceId = String(body.workspaceId || sbCfg.workspaceId).trim();
+
+      const [fbCh, igCh] = await Promise.all([
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'facebook'),
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'instagram'),
+      ]);
+      if (!fbCh.authorized) return jsonResponse({ error: 'Sin permisos sobre este workspace.' }, 403);
+
+      const pageId = fbCh.externalId || env.META_PAGE_ID || '1435390822995576';
+      const igUserId = igCh.externalId || env.META_IG_USER_ID || '17841420037558835';
+      const sysToken = fbCh.accessToken || igCh.accessToken || env.META_IG_PUBLISH_TOKEN || '';
+      if (!pageId || !sysToken) {
+        return jsonResponse({ ok: true, messenger: { syncedConversations: 0, syncedMessages: 0 }, instagram: { syncedConversations: 0, syncedMessages: 0 } });
+      }
+
+      const pageToken = await fetchPageAccessToken(pageId, sysToken);
+      const scopedCfg = { ...sbCfg, workspaceId };
+      const [messenger, instagram] = await Promise.all([
+        syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
+        syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
+      ]);
+
+      return jsonResponse({ ok: true, messenger, instagram });
+    }
+
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
     if (request.method === 'POST' && url.pathname === '/api/crm/backfill-d1') {
       const pin = request.headers.get('x-admin-pin') ?? '';
@@ -412,6 +479,11 @@ export default {
         payload = JSON.parse(rawBody) as MetaWebhookPayload;
       } catch {
         return jsonResponse({ error: 'Invalid JSON' }, 400);
+      }
+
+      if (payload.object === 'page' || payload.object === 'instagram') {
+        ctx.waitUntil(handleSocialMessagingWebhook(env, payload));
+        return jsonResponse({ received: true });
       }
 
       if (payload.object !== 'whatsapp_business_account') {
@@ -548,6 +620,50 @@ async function handleWebhookPayload(env: Env, payload: MetaWebhookPayload): Prom
             interactiveId,
           }
         );
+      }
+    }
+  }
+}
+
+async function handleSocialMessagingWebhook(
+  env: Env,
+  payload: MetaWebhookPayload
+): Promise<void> {
+  const sbCfg = getSbConfig(env);
+  const channel: 'facebook' | 'instagram' =
+    payload.object === 'instagram' ? 'instagram' : 'facebook';
+
+  for (const entry of payload.entry ?? []) {
+    for (const evt of entry.messaging ?? []) {
+      const senderId = evt.sender?.id;
+      const mid = evt.message?.mid;
+      const text = evt.message?.text?.trim() || (evt.message ? '[Archivo multimedia]' : '');
+      if (!senderId || !text || evt.message?.is_echo) continue;
+
+      const sentAtIso = evt.timestamp
+        ? new Date(evt.timestamp).toISOString()
+        : new Date().toISOString();
+
+      const sbState = await syncContactAndConversation(sbCfg, {
+        channel,
+        waId: senderId,
+        name: null,
+        phone: senderId,
+        lastPreview: text,
+        lastMessageAtIso: sentAtIso,
+        incrementUnread: true,
+        tagToAdd: channel === 'instagram' ? 'Instagram' : 'Facebook',
+      });
+
+      if (sbState) {
+        await syncMessageRowToSupabase(sbCfg, {
+          conversationId: sbState.conversationId,
+          senderType: 'contact',
+          text,
+          msgType: 'text',
+          externalMessageId: mid ? `meta:${channel}:${mid}` : undefined,
+          sentAtIso,
+        });
       }
     }
   }
