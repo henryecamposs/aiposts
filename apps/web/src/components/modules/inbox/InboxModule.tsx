@@ -504,12 +504,16 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         {filtered.map((conv) => {
           const selected = conv.id === activeConv?.id;
           const isUnread = conv.unreadCount > 0;
+          const isPostThread =
+            conv.threadKind === 'post_comment' || conv.lastMessagePreview.startsWith('💬');
           return (
             <button
               key={conv.id}
               type="button"
               onClick={() => setSelectedId(conv.id)}
               className={`w-full text-left p-3 rounded-xl border transition flex items-start gap-3 cursor-pointer ${
+                isPostThread ? 'border-l-4 border-l-accent' : ''
+              } ${
                 selected
                   ? 'bg-secondary border-primary/40'
                   : 'bg-background border-transparent hover:border-border'
@@ -542,8 +546,24 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                 >
                   {conv.lastMessagePreview}
                 </p>
+                {isPostThread && conv.sourcePost?.caption && (
+                  <p className="text-[10px] text-accent/90 truncate mt-0.5">
+                    📌 {conv.sourcePost.caption}
+                  </p>
+                )}
                 <div className="flex items-center justify-between mt-1.5">
-                  <ChannelBadge channel={conv.channel} compact />
+                  <div className="flex items-center gap-1.5">
+                    <ChannelBadge channel={conv.channel} compact />
+                    {isPostThread ? (
+                      <Badge tone="lime" className="text-[9px] px-1.5 py-0">
+                        Publicación
+                      </Badge>
+                    ) : (
+                      <Badge tone="lila" className="text-[9px] px-1.5 py-0">
+                        DM
+                      </Badge>
+                    )}
+                  </div>
                   {isUnread && (
                     <span className="px-1.5 min-w-[20px] h-5 rounded-full bg-accent text-accent-foreground text-[10px] font-bold flex items-center justify-center">
                       {conv.unreadCount}
@@ -584,6 +604,15 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
               <div className="text-sm font-bold truncate">{activeConv.contact.fullName}</div>
               <div className="flex items-center gap-1.5">
                 <ChannelBadge channel={activeConv.channel} compact />
+                {activeConv.threadKind === 'post_comment' || latestCommentMsg ? (
+                  <Badge tone="lime" className="text-[9px] px-1.5 py-0">
+                    Publicación
+                  </Badge>
+                ) : (
+                  <Badge tone="lila" className="text-[9px] px-1.5 py-0">
+                    DM
+                  </Badge>
+                )}
                 <span className="text-[11px] text-muted-foreground">
                   {activeConv.botPaused ? 'Atendiendo tú' : 'Asistente activo'}
                 </span>

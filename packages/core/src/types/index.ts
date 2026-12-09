@@ -183,6 +183,13 @@ export interface InboxConversation {
   assignedAgentName?: string;
   assignedDepartment?: 'ventas' | 'soporte' | 'pedidos';
   handoffReason?: string;
+  threadKind?: 'dm' | 'post_comment';
+  sourcePost?: {
+    id: string;
+    caption?: string;
+    thumbnailUrl?: string;
+    platform?: SocialChannelType;
+  };
 }
 
 export interface InboxMessage {

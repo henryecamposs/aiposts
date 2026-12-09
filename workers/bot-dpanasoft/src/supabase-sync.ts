@@ -37,12 +37,17 @@ export async function syncContactAndConversation(
     incrementUnread?: boolean;
     kalixtoMode?: boolean;
     tagToAdd?: string;
+    threadKey?: string;
+    threadKind?: 'dm' | 'post_comment';
+    sourcePostId?: string | null;
   }
 ): Promise<SyncedConversationState | null> {
   if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) return null;
   const base = cfg.supabaseUrl.replace(/\/$/, '');
   const h = sbHeaders(cfg.supabaseSecretKey);
   const ch = params.channel ?? 'whatsapp';
+  const threadKey = params.threadKey?.trim() || 'dm';
+  const threadKind = params.threadKind ?? (threadKey.startsWith('post:') ? 'post_comment' : 'dm');
 
   try {
     // 1. Buscar o crear contacto (consolidando primero por external_id y luego por handle para Instagram/Facebook)
@@ -116,9 +121,9 @@ export async function syncContactAndConversation(
       contactId = createdArr[0].id;
     }
 
-    // 2. Buscar o crear conversación
+    // 2. Buscar o crear conversación (separada por thread_key: 'dm' vs 'post:<external_post_id>')
     const findConvRes = await fetch(
-      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&select=id,bot_paused,unread_count`,
+      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&thread_key=eq.${encodeURIComponent(threadKey)}&select=id,bot_paused,unread_count`,
       { headers: h }
     );
     const existingConvs = (await findConvRes.json()) as Array<{
@@ -137,6 +142,8 @@ export async function syncContactAndConversation(
           last_message_preview: params.lastPreview.slice(0, 180),
           last_message_at: params.lastMessageAtIso ?? new Date().toISOString(),
           unread_count: nextUnread,
+          thread_kind: threadKind,
+          ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
           ...(typeof params.kalixtoMode === 'boolean' ? { kalixto_mode: params.kalixtoMode } : {}),
         }),
       });
@@ -150,6 +157,9 @@ export async function syncContactAndConversation(
         workspace_id: cfg.workspaceId,
         contact_id: contactId,
         channel: ch,
+        thread_key: threadKey,
+        thread_kind: threadKind,
+        ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
         status: 'open',
         bot_paused: false,
         unread_count: params.incrementUnread ? 1 : 0,
@@ -337,13 +347,16 @@ export async function resolveAuthorizedConversation(
   channel: string;
   waId: string;
   phone: string;
+  threadKind: 'dm' | 'post_comment';
+  threadKey: string;
+  sourcePostId?: string | null;
 } | null> {
   if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) return null;
   const base = cfg.supabaseUrl.replace(/\/$/, '');
   const h = sbHeaders(cfg.supabaseSecretKey);
 
   const convRes = await fetch(
-    `${base}/rest/v1/conversations?id=eq.${encodeURIComponent(conversationId)}&select=id,workspace_id,contact_id,channel`,
+    `${base}/rest/v1/conversations?id=eq.${encodeURIComponent(conversationId)}&select=id,workspace_id,contact_id,channel,thread_kind,thread_key,source_post_id`,
     { headers: h }
   );
   const convRows = (await convRes.json()) as Array<{
@@ -351,6 +364,9 @@ export async function resolveAuthorizedConversation(
     workspace_id: string;
     contact_id: string;
     channel: string;
+    thread_kind?: 'dm' | 'post_comment';
+    thread_key?: string;
+    source_post_id?: string | null;
   }>;
   const conv = convRows[0];
   if (!conv) return null;
@@ -386,6 +402,9 @@ export async function resolveAuthorizedConversation(
     channel: conv.channel,
     waId,
     phone: contact.phone || (conv.channel === 'whatsapp' ? `+${waId}` : waId),
+    threadKind: conv.thread_kind === 'post_comment' ? 'post_comment' : 'dm',
+    threadKey: conv.thread_key || 'dm',
+    sourcePostId: conv.source_post_id ?? null,
   };
 }
 

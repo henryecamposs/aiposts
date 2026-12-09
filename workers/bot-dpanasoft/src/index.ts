@@ -241,7 +241,18 @@ export default {
         }
         const pageToken = await fetchPageAccessToken(pageId, sysToken);
 
-        if (convInfo.channel === 'instagram' && replyMode === 'comment' && targetCommentId) {
+        const isExplicitDmThread = convInfo.threadKind === 'dm' && replyMode !== 'comment';
+
+        if (isExplicitDmThread) {
+          await sendMetaSocialMessage({
+            pageId,
+            pageAccessToken: pageToken,
+            recipientId: convInfo.waId,
+            text: finalText,
+            msgType,
+            mediaUrl,
+          });
+        } else if (convInfo.channel === 'instagram' && replyMode === 'comment' && targetCommentId) {
           // Responder explícitamente en la publicación mencionando @usuario
           const commentToken = sysToken || pageToken;
           const pubRes = await fetch(
@@ -274,6 +285,7 @@ export default {
           convInfo.channel === 'instagram' &&
           (convInfo.waId.startsWith('ig_comment:') || targetCommentId)
         ) {
+          // Private Reply por DM desde un hilo de comentario: NUNCA hacer fallback público
           const cid = targetCommentId || convInfo.waId.slice('ig_comment:'.length);
           await sendInstagramCommentReply({
             commentId: cid,
@@ -281,6 +293,7 @@ export default {
             pageAccessToken: pageToken,
             sysToken,
             text: finalText,
+            allowPublicFallback: false,
           });
         } else if (
           convInfo.channel === 'facebook' &&
@@ -328,6 +341,7 @@ export default {
           attachmentName,
           attachmentMime,
           sourceType: replyMode === 'comment' ? 'post_comment' : 'dm',
+          sourcePostId: convInfo.sourcePostId ?? undefined,
           sourceExternalCommentId: targetCommentId,
           replyTarget: replyMode,
           sentAtIso: nowIso,
@@ -708,6 +722,7 @@ export default {
         const out = await replyToSocialPostComment({
           sbCfg: { ...sbCfg, workspaceId },
           socialPostId,
+          externalPostId: externalPostId || undefined,
           commentId,
           platform,
           pageId,
@@ -1065,6 +1080,8 @@ async function handleSocialMessagingWebhook(
         lastMessageAtIso: sentAtIso,
         incrementUnread: true,
         tagToAdd: 'Instagram',
+        threadKey: mediaId ? `post:${mediaId}` : `post_cmt:${commentId}`,
+        threadKind: 'post_comment',
       });
 
       if (sbState) {
@@ -1100,6 +1117,7 @@ async function handleSocialMessagingWebhook(
                 pageAccessToken: pageToken,
                 sysToken,
                 text: aiReply,
+                allowPublicFallback: true,
               }).catch(() => null);
               if (sent) {
                 await syncMessageRowToSupabase(sbCfg, {

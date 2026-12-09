@@ -91,6 +91,7 @@ export async function sendInstagramCommentReply(params: {
   pageAccessToken: string;
   sysToken?: string;
   text: string;
+  allowPublicFallback?: boolean;
 }): Promise<{ mode: 'private_reply' | 'public_reply'; externalId?: string }> {
   // Intentar primero Private Reply DM al autor del comentario (ventana de 7 días en Instagram Graph API)
   const dmRes = await fetch(
@@ -109,7 +110,17 @@ export async function sendInstagramCommentReply(params: {
     return { mode: 'private_reply', externalId: dmData.message_id };
   }
 
-  // Respaldo: responder públicamente debajo del comentario de Instagram
+  if (!params.allowPublicFallback) {
+    const errText = await dmRes.text().catch(() => '');
+    if (errText.includes('2534048') || errText.includes('instagram_manage_messages')) {
+      throw new Error(
+        'Meta rechazó el envío al DM (permiso instagram_manage_messages en Acceso Estándar: agrega al usuario como Instagram Tester en Meta Developers o completa App Review para Acceso Avanzado). No se publicó en el post.'
+      );
+    }
+    throw new Error(`No se pudo enviar al DM (${dmRes.status}): ${errText}`);
+  }
+
+  // Respaldo (solo si allowPublicFallback=true): responder públicamente debajo del comentario de Instagram
   const commentToken = params.sysToken || params.pageAccessToken;
   const pubRes = await fetch(
     `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
@@ -245,6 +256,9 @@ export async function syncInstagramComments(params: {
         lastMessageAtIso: latest.sentAtIso,
         incrementUnread: false,
         tagToAdd: 'Instagram',
+        threadKey: extPostId ? `post:${extPostId}` : `post_cmt:${commentId}`,
+        threadKind: 'post_comment',
+        sourcePostId: mappedPostId ?? null,
       });
       if (!state) continue;
 
@@ -320,6 +334,8 @@ export async function syncPageMessageRequests(params: {
       lastMessageAtIso: lastMsg?.created_time || conv.updated_time || new Date().toISOString(),
       incrementUnread: false,
       tagToAdd: channel === 'instagram' ? 'Instagram' : 'Facebook',
+      threadKey: 'dm',
+      threadKind: 'dm',
     });
     if (!state) continue;
     syncedConversations += 1;
@@ -395,6 +411,8 @@ export async function syncPageSocialInbox(params: {
       lastMessageAtIso: lastMsg?.created_time || conv.updated_time || new Date().toISOString(),
       incrementUnread: false,
       tagToAdd: channel === 'instagram' ? 'Instagram' : 'Facebook',
+      threadKey: 'dm',
+      threadKind: 'dm',
     });
 
     if (!sbState) continue;

@@ -2444,7 +2444,7 @@ export class SupabaseDataProvider implements IDataProvider {
     if (!isValidUuid(workspaceId) || !this.client) return [];
     let query = this.client
       .from('conversations')
-      .select('*, contact:contacts(*)')
+      .select('*, contact:contacts(*), source_post:social_posts(id, caption, media_url, thumbnail_url, platform)')
       .eq('workspace_id', workspaceId)
       .order('last_message_at', { ascending: false });
 
@@ -2464,6 +2464,7 @@ export class SupabaseDataProvider implements IDataProvider {
         primary_channel: row.channel,
       };
       const contact = this.mapContactRow(contactRow);
+      const spRaw = row.source_post as Record<string, unknown> | null | undefined;
       return {
         id: String(row.id),
         workspaceId: String(row.workspace_id),
@@ -2479,6 +2480,19 @@ export class SupabaseDataProvider implements IDataProvider {
         assignedAgentName: row.assigned_agent_name ? String(row.assigned_agent_name) : undefined,
         assignedDepartment: row.assigned_department as InboxConversation['assignedDepartment'],
         handoffReason: row.handoff_reason ? String(row.handoff_reason) : undefined,
+        threadKind: row.thread_kind === 'post_comment' ? 'post_comment' : 'dm',
+        sourcePost: spRaw
+          ? {
+              id: String(spRaw.id ?? ''),
+              caption: spRaw.caption ? String(spRaw.caption) : undefined,
+              thumbnailUrl: spRaw.thumbnail_url
+                ? String(spRaw.thumbnail_url)
+                : spRaw.media_url
+                  ? String(spRaw.media_url)
+                  : undefined,
+              platform: (spRaw.platform as SocialChannelType) ?? undefined,
+            }
+          : undefined,
       };
     });
   }

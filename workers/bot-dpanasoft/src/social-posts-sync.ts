@@ -536,6 +536,7 @@ export async function syncWorkspaceSocialPosts(params: {
       : thread.authorName !== 'Usuario Facebook'
         ? `fb_handle:${thread.authorName.toLowerCase()}`
         : `fb_comment:${thread.commentId}`;
+    const mappedPostId = postIdByExternal[thread.extPostId];
     const convState = await syncContactAndConversation(params.sbCfg, {
       channel: 'facebook',
       waId,
@@ -545,9 +546,11 @@ export async function syncWorkspaceSocialPosts(params: {
       lastMessageAtIso: latest.sentAtIso,
       incrementUnread: false,
       tagToAdd: 'Facebook',
+      threadKey: `post:${thread.extPostId}`,
+      threadKind: 'post_comment',
+      sourcePostId: mappedPostId ?? null,
     });
     if (!convState) continue;
-    const mappedPostId = postIdByExternal[thread.extPostId];
     await syncMessagesBatchToSupabase(
       params.sbCfg,
       thread.messages.map((m) => ({
@@ -571,6 +574,7 @@ export async function syncWorkspaceSocialPosts(params: {
 export async function replyToSocialPostComment(params: {
   sbCfg: SupabaseBridgeConfig;
   socialPostId: string;
+  externalPostId?: string;
   commentId: string;
   platform: 'instagram' | 'facebook';
   pageId: string;
@@ -661,6 +665,11 @@ export async function replyToSocialPostComment(params: {
         );
         if (!directRes.ok) {
           const errTxt = await directRes.text();
+          if (errTxt.includes('2534048') || errTxt.includes('instagram_manage_messages')) {
+            throw new Error(
+              'Meta rechazó el envío al DM (permiso instagram_manage_messages en Acceso Estándar: agrega al usuario como Instagram Tester en Meta Developers o completa App Review para Acceso Avanzado).'
+            );
+          }
           throw new Error(`Error enviando DM al usuario (${directRes.status}): ${errTxt}`);
         }
         const dJson = (await directRes.json().catch(() => ({}))) as { message_id?: string };
@@ -687,6 +696,14 @@ export async function replyToSocialPostComment(params: {
       lastMessageAtIso: new Date().toISOString(),
       incrementUnread: false,
       tagToAdd: params.platform === 'instagram' ? 'Instagram' : 'Facebook',
+      threadKey:
+        params.target === 'comment'
+          ? params.externalPostId
+            ? `post:${params.externalPostId}`
+            : `post_id:${params.socialPostId}`
+          : 'dm',
+      threadKind: params.target === 'comment' ? 'post_comment' : 'dm',
+      sourcePostId: params.target === 'comment' ? params.socialPostId : null,
     });
     if (convState) {
       await syncMessageRowToSupabase(params.sbCfg, {
