@@ -1225,8 +1225,8 @@ async function handleSocialMessagingWebhook(
             if (flowRes.matched && (flowRes.replies.length > 0 || flowRes.autoPublicCommentReply)) {
               const pageToken = await fetchPageAccessToken(pageId, sysToken);
               if (flowRes.autoPublicCommentReply) {
-                await fetch(
-                  `https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/replies`,
+                const autoPubRes = await fetch(
+                  `https://graph.facebook.com/v22.0/${encodeURIComponent(commentId)}/replies`,
                   {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1236,6 +1236,21 @@ async function handleSocialMessagingWebhook(
                     }),
                   }
                 ).catch(() => null);
+                if (autoPubRes?.ok) {
+                  handledByFlow = true;
+                  const pubJson = (await autoPubRes.json().catch(() => ({}))) as { id?: string };
+                  await syncMessageRowToSupabase(sbCfg, {
+                    conversationId: sbState.conversationId,
+                    senderType: 'bot',
+                    text: flowRes.autoPublicCommentReply,
+                    msgType: 'text',
+                    sourceType: 'post_comment',
+                    sourceExternalPostId: mediaId || undefined,
+                    sourceExternalCommentId: commentId,
+                    replyTarget: 'comment',
+                    externalMessageId: pubJson.id ? `meta:instagram:flow_pub:${pubJson.id}` : undefined,
+                  });
+                }
               }
               for (const replyText of flowRes.replies) {
                 const sent = await sendInstagramCommentReply({
@@ -1253,9 +1268,11 @@ async function handleSocialMessagingWebhook(
                     senderType: 'bot',
                     text: replyText,
                     msgType: 'text',
-                    sourceType: 'post_comment',
+                    sourceType: sent.mode === 'private_reply' ? 'dm' : 'post_comment',
                     sourceExternalPostId: mediaId || undefined,
                     sourceExternalCommentId: commentId,
+                    replyTarget: sent.mode === 'private_reply' ? 'dm' : 'comment',
+                    externalMessageId: sent.externalId ? `meta:instagram:flow:${sent.externalId}` : undefined,
                   });
                 }
               }

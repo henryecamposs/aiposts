@@ -55,8 +55,18 @@ interface RawAutomationFlow {
   status: string;
   channels: string[];
   trigger_type?: string;
-  nodes: RawFlowNode[];
-  edges: RawFlowEdge[];
+  trigger_keywords?: string[];
+  graph_json?: {
+    nodes?: RawFlowNode[];
+    edges?: RawFlowEdge[];
+  };
+  stats?: {
+    runs?: number;
+    replies?: number;
+    conversionPercent?: number;
+  };
+  nodes?: RawFlowNode[];
+  edges?: RawFlowEdge[];
 }
 
 function normalizeText(value: string): string {
@@ -303,7 +313,7 @@ export async function evaluateAndRunAutomationFlows(params: {
 
   const base = params.sbCfg.supabaseUrl.replace(/\/$/, '');
   const res = await fetch(
-    `${base}/rest/v1/automation_flows?workspace_id=eq.${encodeURIComponent(params.sbCfg.workspaceId)}&status=eq.active&select=id,workspace_id,name,status,channels,trigger_type,nodes,edges&order=updated_at.desc`,
+    `${base}/rest/v1/automation_flows?workspace_id=eq.${encodeURIComponent(params.sbCfg.workspaceId)}&status=eq.active&select=id,workspace_id,name,status,channels,trigger_type,trigger_keywords,graph_json,stats&order=updated_at.desc`,
     { headers: sbHeaders(params.sbCfg) }
   ).catch(() => null);
 
@@ -327,12 +337,20 @@ export async function evaluateAndRunAutomationFlows(params: {
     }
   }
 
-  for (const flow of flows) {
-    if (!Array.isArray(flow.channels) || !flow.channels.includes(params.channel)) continue;
-    const nodes = Array.isArray(flow.nodes) ? flow.nodes : [];
-    const edges = Array.isArray(flow.edges) ? flow.edges : [];
+  const tryExecuteFlow = async (flow: RawAutomationFlow, allowGeneralOnComment: boolean) => {
+    if (!Array.isArray(flow.channels) || !flow.channels.includes(params.channel)) return null;
+    const nodes = Array.isArray(flow.graph_json?.nodes)
+      ? flow.graph_json.nodes
+      : Array.isArray(flow.nodes)
+        ? flow.nodes
+        : [];
+    const edges = Array.isArray(flow.graph_json?.edges)
+      ? flow.graph_json.edges
+      : Array.isArray(flow.edges)
+        ? flow.edges
+        : [];
     const triggerNode = nodes.find((n) => n.type === 'trigger');
-    if (!triggerNode) continue;
+    if (!triggerNode) return null;
 
     const trig = triggerNode.triggerConfig ?? { triggerType: flow.trigger_type ?? 'keyword_message' };
     const tType = trig.triggerType ?? flow.trigger_type ?? 'keyword_message';
@@ -341,23 +359,31 @@ export async function evaluateAndRunAutomationFlows(params: {
       tType === 'post_comment' ||
       tType === 'post_like_reaction' ||
       tType === 'comment_keyword';
+    const effectiveKeywords =
+      Array.isArray(trig.keywords) && trig.keywords.length > 0
+        ? trig.keywords
+        : Array.isArray(flow.trigger_keywords)
+          ? flow.trigger_keywords
+          : [];
 
     if (params.eventKind === 'post_comment') {
-      if (!isPostTrigger) continue;
-      const postOk = doesPostTriggerMatch(trig, {
-        postId: resolvedPostId,
-        externalPostId: params.externalPostId,
-        postCaption: resolvedCaption,
-        platform: params.channel === 'facebook' ? 'facebook' : 'instagram',
-      });
-      if (!postOk) continue;
-      if (!doesTextMatchKeywords(params.incomingText, trig.keywords, trig.matchMode ?? 'contains')) {
-        continue;
+      if (!isPostTrigger && !allowGeneralOnComment) return null;
+      if (isPostTrigger) {
+        const postOk = doesPostTriggerMatch(trig, {
+          postId: resolvedPostId,
+          externalPostId: params.externalPostId,
+          postCaption: resolvedCaption,
+          platform: params.channel === 'facebook' ? 'facebook' : 'instagram',
+        });
+        if (!postOk) return null;
+      }
+      if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
+        return null;
       }
     } else {
-      if (isPostTrigger) continue;
-      if (!doesTextMatchKeywords(params.incomingText, trig.keywords, trig.matchMode ?? 'contains')) {
-        continue;
+      if (isPostTrigger) return null;
+      if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
+        return null;
       }
     }
 
@@ -374,6 +400,9 @@ export async function evaluateAndRunAutomationFlows(params: {
       visited.add(node.id);
 
       if (node.type === 'ai_reply') {
+        const interpolatedInstruction = node.aiConfig?.systemInstruction
+          ? interpolateBasicVariables(node.aiConfig.systemInstruction, params.contactName)
+          : undefined;
         const aiText = await generateChannelAiReply({
           sbCfg: params.sbCfg,
           channel: params.channel,
@@ -381,7 +410,7 @@ export async function evaluateAndRunAutomationFlows(params: {
           incomingText: params.incomingText,
           fallbackAiposUrl: params.fallbackAiposUrl,
           fallbackGeminiKey: params.fallbackGeminiKey,
-          nodeSystemInstruction: node.aiConfig?.systemInstruction,
+          nodeSystemInstruction: interpolatedInstruction,
           useChannelConfig: node.aiConfig?.useChannelAiConfig !== false,
           ignoreAutoReplyFlag: true,
           temperatureOverride: node.aiConfig?.temperature,
@@ -401,13 +430,38 @@ export async function evaluateAndRunAutomationFlows(params: {
     }
 
     if (replies.length > 0 || trig.autoPublicCommentReply?.trim()) {
+      const nextStats = {
+        runs: (flow.stats?.runs ?? 0) + 1,
+        replies: (flow.stats?.replies ?? 0) + replies.length + (trig.autoPublicCommentReply?.trim() ? 1 : 0),
+        conversionPercent: flow.stats?.conversionPercent ?? 0,
+      };
+      await fetch(`${base}/rest/v1/automation_flows?id=eq.${encodeURIComponent(flow.id)}`, {
+        method: 'PATCH',
+        headers: sbHeaders(params.sbCfg),
+        body: JSON.stringify({ stats: nextStats, updated_at: new Date().toISOString() }),
+      }).catch(() => null);
+
       return {
         matched: true,
         flowId: flow.id,
         flowName: flow.name,
-        autoPublicCommentReply: trig.autoPublicCommentReply?.trim() || undefined,
+        autoPublicCommentReply: trig.autoPublicCommentReply?.trim()
+          ? interpolateBasicVariables(trig.autoPublicCommentReply.trim(), params.contactName)
+          : undefined,
         replies,
       };
+    }
+    return null;
+  };
+
+  for (const flow of flows) {
+    const out = await tryExecuteFlow(flow, false);
+    if (out) return out;
+  }
+  if (params.eventKind === 'post_comment') {
+    for (const flow of flows) {
+      const out = await tryExecuteFlow(flow, true);
+      if (out) return out;
     }
   }
 
