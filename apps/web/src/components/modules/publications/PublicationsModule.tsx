@@ -253,13 +253,21 @@ export const PublicationsModule: React.FC = () => {
               {fbPagesReport.map((fp) => (
                 <div
                   key={fp.id}
-                  className="text-xs px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center gap-2"
+                  className="text-xs px-3 py-2 rounded-lg bg-card border border-border flex flex-wrap items-center gap-2 max-w-full"
                 >
                   <span className="font-semibold text-foreground">{fp.name}</span>
                   <span className="text-[10px] text-muted-foreground">({fp.id})</span>
-                  <Badge tone={fp.error ? 'danger' : fp.postsCount > 0 ? 'lime' : 'neutral'}>
-                    {fp.error ? fp.error : `${fp.postsCount} posts · ${fp.commentsCount} coments.`}
-                  </Badge>
+                  {fp.error ? (
+                    <span className="text-[11px] text-red-400 break-words">
+                      {fp.error.includes('pages_read_user_content')
+                        ? 'Falta permiso Meta: pages_read_user_content (en el System User / App)'
+                        : fp.error}
+                    </span>
+                  ) : (
+                    <Badge tone={fp.postsCount > 0 ? 'lime' : 'neutral'}>
+                      {`${fp.postsCount} posts · ${fp.commentsCount} coments.`}
+                    </Badge>
+                  )}
                 </div>
               ))}
             </div>
