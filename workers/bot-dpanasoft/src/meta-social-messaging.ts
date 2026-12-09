@@ -69,6 +69,246 @@ interface GraphConversationNode {
   };
 }
 
+export async function sendInstagramCommentReply(params: {
+  commentId: string;
+  pageId: string;
+  pageAccessToken: string;
+  sysToken?: string;
+  text: string;
+}): Promise<{ mode: 'private_reply' | 'public_reply'; externalId?: string }> {
+  // Intentar primero Private Reply DM al autor del comentario (ventana de 7 días en Instagram Graph API)
+  const dmRes = await fetch(
+    `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/messages?access_token=${encodeURIComponent(params.pageAccessToken)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        recipient: { comment_id: params.commentId },
+        message: { text: params.text },
+      }),
+    }
+  );
+  if (dmRes.ok) {
+    const dmData = (await dmRes.json().catch(() => ({}))) as { message_id?: string };
+    return { mode: 'private_reply', externalId: dmData.message_id };
+  }
+
+  // Respaldo: responder públicamente debajo del comentario de Instagram
+  const commentToken = params.sysToken || params.pageAccessToken;
+  const pubRes = await fetch(
+    `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: params.text }),
+    }
+  );
+  if (!pubRes.ok) {
+    const errText = await pubRes.text();
+    throw new Error(`Instagram Comment Reply error ${pubRes.status}: ${errText}`);
+  }
+  const pubData = (await pubRes.json().catch(() => ({}))) as { id?: string };
+  return { mode: 'public_reply', externalId: pubData.id };
+}
+
+export async function syncInstagramComments(params: {
+  igUserId: string;
+  accessToken: string;
+  sbCfg: SupabaseBridgeConfig;
+}): Promise<{ syncedConversations: number; syncedMessages: number }> {
+  const url =
+    `https://graph.facebook.com/v22.0/${encodeURIComponent(params.igUserId)}/media` +
+    `?fields=id,caption,permalink,comments.limit(20){id,text,username,timestamp,from,replies.limit(10){id,text,username,timestamp,from}}` +
+    `&limit=10&access_token=${encodeURIComponent(params.accessToken)}`;
+
+  const res = await fetch(url);
+  if (!res.ok) return { syncedConversations: 0, syncedMessages: 0 };
+
+  const json = (await res.json()) as {
+    data?: Array<{
+      id?: string;
+      permalink?: string;
+      comments?: {
+        data?: Array<{
+          id?: string;
+          text?: string;
+          username?: string;
+          timestamp?: string;
+          from?: { id?: string; username?: string };
+          replies?: {
+            data?: Array<{
+              id?: string;
+              text?: string;
+              username?: string;
+              timestamp?: string;
+              from?: { id?: string; username?: string };
+            }>;
+          };
+        }>;
+      };
+    }>;
+  };
+
+  let syncedConversations = 0;
+  let syncedMessages = 0;
+
+  for (const media of json.data ?? []) {
+    for (const comment of media.comments?.data ?? []) {
+      const commentId = String(comment.id ?? '').trim();
+      const body = String(comment.text ?? '').trim();
+      const username = String(comment.username || comment.from?.username || '').trim();
+      if (!commentId || !body) continue;
+      if (comment.from?.id === params.igUserId || username.toLowerCase() === 'dpanasoftve') continue;
+
+      const commentTime = comment.timestamp
+        ? new Date(comment.timestamp).toISOString()
+        : new Date().toISOString();
+
+      const threadMessages: Array<{
+        senderType: 'contact' | 'agent';
+        text: string;
+        msgType: string;
+        externalMessageId: string;
+        sentAtIso: string;
+      }> = [
+        {
+          senderType: 'contact',
+          text: `💬 Comentario en post: ${body}`,
+          msgType: 'text',
+          externalMessageId: `meta:ig_comment:${commentId}`,
+          sentAtIso: commentTime,
+        },
+      ];
+
+      for (const reply of comment.replies?.data ?? []) {
+        const replyId = String(reply.id ?? '').trim();
+        const replyBody = String(reply.text ?? '').trim();
+        const replyUser = String(reply.username || reply.from?.username || '').trim();
+        if (!replyId || !replyBody) continue;
+        const isOwn = reply.from?.id === params.igUserId || replyUser.toLowerCase() === 'dpanasoftve';
+        threadMessages.push({
+          senderType: isOwn ? 'agent' : 'contact',
+          text: replyBody,
+          msgType: 'text',
+          externalMessageId: `meta:ig_reply:${replyId}`,
+          sentAtIso: reply.timestamp ? new Date(reply.timestamp).toISOString() : commentTime,
+        });
+      }
+
+      threadMessages.sort((a, b) => a.sentAtIso.localeCompare(b.sentAtIso));
+      const latest = threadMessages[threadMessages.length - 1];
+      const displayName = username ? `@${username}` : `Instagram ${commentId.slice(-6)}`;
+
+      const state = await syncContactAndConversation(params.sbCfg, {
+        channel: 'instagram',
+        waId: `ig_comment:${commentId}`,
+        name: displayName,
+        phone: displayName,
+        lastPreview: latest.text,
+        lastMessageAtIso: latest.sentAtIso,
+        incrementUnread: false,
+        tagToAdd: 'Instagram',
+      });
+      if (!state) continue;
+
+      syncedConversations += 1;
+      syncedMessages += await syncMessagesBatchToSupabase(
+        params.sbCfg,
+        threadMessages.map((msg) => ({
+          conversationId: state.conversationId,
+          ...msg,
+        }))
+      );
+    }
+  }
+
+  return { syncedConversations, syncedMessages };
+}
+
+export async function syncPageMessageRequests(params: {
+  pageId: string;
+  igUserId?: string;
+  pageAccessToken: string;
+  sbCfg: SupabaseBridgeConfig;
+  platform: 'messenger' | 'instagram';
+}): Promise<{ syncedConversations: number; syncedMessages: number }> {
+  const channel: 'facebook' | 'instagram' = params.platform === 'instagram' ? 'instagram' : 'facebook';
+  const url =
+    `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/conversations` +
+    `?platform=${params.platform}&folder=other` +
+    `&fields=id,updated_time,snippet,participants,messages.limit(15){id,message,from,created_time}` +
+    `&limit=15&access_token=${encodeURIComponent(params.pageAccessToken)}`;
+
+  const res = await fetch(url);
+  if (!res.ok) return { syncedConversations: 0, syncedMessages: 0 };
+
+  const json = (await res.json().catch(() => ({}))) as {
+    data?: Array<{
+      id?: string;
+      updated_time?: string;
+      snippet?: string;
+      participants?: { data?: Array<{ id?: string; name?: string; username?: string }> };
+      messages?: {
+        data?: Array<{
+          id?: string;
+          message?: string;
+          from?: { id?: string };
+          created_time?: string;
+        }>;
+      };
+    }>;
+  };
+
+  let syncedConversations = 0;
+  let syncedMessages = 0;
+
+  for (const conv of json.data ?? []) {
+    const participants = conv.participants?.data ?? [];
+    const peer =
+      participants.find((p) => p.id && p.id !== params.pageId && p.id !== params.igUserId) ??
+      participants[0];
+    if (!peer?.id) continue;
+
+    const rawMsgs = (conv.messages?.data ?? []).slice().reverse();
+    const lastMsg = rawMsgs[rawMsgs.length - 1];
+    const displayName = peer.name || (peer.username ? `@${peer.username}` : `Cliente ${channel}`);
+    const handle = peer.username ? `@${peer.username}` : peer.id;
+
+    const state = await syncContactAndConversation(params.sbCfg, {
+      channel,
+      waId: peer.id,
+      name: displayName,
+      phone: handle,
+      lastPreview: lastMsg?.message || conv.snippet || `Solicitud ${channel}`,
+      lastMessageAtIso: lastMsg?.created_time || conv.updated_time || new Date().toISOString(),
+      incrementUnread: false,
+      tagToAdd: channel === 'instagram' ? 'Instagram' : 'Facebook',
+    });
+    if (!state) continue;
+    syncedConversations += 1;
+
+    const batch = rawMsgs
+      .filter((m) => !!m.id)
+      .map((m) => {
+        const fromId = m.from?.id ?? '';
+        const isOwn = fromId === params.pageId || (!!params.igUserId && fromId === params.igUserId);
+        return {
+          conversationId: state.conversationId,
+          senderType: (isOwn ? 'agent' : 'contact') as 'agent' | 'contact',
+          text: m.message || '[Archivo multimedia]',
+          msgType: 'text',
+          externalMessageId: `meta:${channel}:${m.id}`,
+          sentAtIso: m.created_time || new Date().toISOString(),
+        };
+      });
+    if (batch.length) {
+      syncedMessages += await syncMessagesBatchToSupabase(params.sbCfg, batch);
+    }
+  }
+
+  return { syncedConversations, syncedMessages };
+}
+
 export async function syncPageSocialInbox(params: {
   pageId: string;
   igUserId?: string;

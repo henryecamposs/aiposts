@@ -5,6 +5,14 @@ Todos los cambios notables del proyecto **AIPosts** se registran aquí siguiendo
 ## [Unreleased]
 
 ### Added
+- **2026-12-08 (`20:12-04:00`):** Sincronización y respuesta de **Comentarios de Instagram + Solicitudes de Mensajes** y Webhooks de **AIPosts**:
+  - Extendido `workers/bot-dpanasoft/src/meta-social-messaging.ts` con `syncInstagramComments()` (lectura en vivo de comentarios/respuestas en publicaciones de `@dpanasoftve`), `sendInstagramCommentReply()` (Private Reply DM por ventana de 7 días con respaldo público `POST /{commentId}/replies`) y `syncPageMessageRequests()` (`folder=other` para Messenger e Instagram).
+  - Extendido `workers/bot-dpanasoft/src/index.ts` para procesar eventos `entry[].changes[]` (`comments`) de Instagram en tiempo real vía `/webhook` y soportar doble secreto HMAC (`META_APP_SECRET` + `META_AIPOSTS_APP_SECRET`).
+  - Configurados en Meta for Developers (`AIPosts` `29382565421396960`) los Webhooks de Instagram (`comments`, `messages`, `messaging_postbacks`) y Messenger (`messages`, `messaging_postbacks`, `message_deliveries`, `message_reads`) hacia `https://botdpanasoft.dpana.workers.dev/webhook`, e invitado `@henryecamposs` como **Evaluador de Instagram (Instagram Tester)**.
+- **2026-12-08 (`16:43-04:00`):** Mensajería Omnicanal unificada (**Facebook Messenger + Instagram Direct + WhatsApp**) en AIPosts CRM:
+  - Suscrita la Página `DPana Soft` (`1435390822995576`) vía Graph API (`messages`, `messaging_postbacks`, `message_deliveries`, `message_reads`).
+  - Nuevo módulo `workers/bot-dpanasoft/src/meta-social-messaging.ts`, endpoint `POST /api/crm/sync-social-inbox`, soporte webhook `page`/`instagram` en `/webhook` y envío unificado por Meta Graph API en `POST /api/crm/send-message`.
+  - Sincronización automática cada 30s al abrir **Mensajes** en `InboxModule.tsx` y `SupabaseDataProvider.syncSocialInbox()`.
 - **2026-12-08 (`16:22-04:00`):** Publicación directa en **Instagram Business (`@dpanasoftve`)** desde **Posts Studio**:
   - Vinculación de `@dpanasoftve` (`17841420037558835`) con la Página `DPana Soft` (`1435390822995576`) y generación de Token Permanente (`Bot Publicador` sobre app `AIPosts` `29382565421396960`) con permisos `instagram_content_publish`, `instagram_basic`, `pages_show_list`, `pages_messaging`, etc.
   - Nuevo endpoint autenticado `POST /api/crm/publish-social` en `workers/bot-dpanasoft/src/instagram-publish.ts` + subida automática de imágenes JPEG (propias o generadas en alta resolución 1080px vía Canvas en `apps/web/src/lib/post-canvas-renderer.ts`) hacia el bucket público `aiposts-media` de Supabase Storage.

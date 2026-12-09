@@ -5,7 +5,10 @@ import { processInboundWhatsAppMessage } from './bot-engine';
 import { publishPhotoToInstagram } from './instagram-publish';
 import {
   fetchPageAccessToken,
+  sendInstagramCommentReply,
   sendMetaSocialMessage,
+  syncInstagramComments,
+  syncPageMessageRequests,
   syncPageSocialInbox,
 } from './meta-social-messaging';
 import {
@@ -33,6 +36,7 @@ export interface Env {
   DEFAULT_WORKSPACE_ID?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
   META_APP_SECRET?: string;
+  META_AIPOSTS_APP_SECRET?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   META_IG_PUBLISH_TOKEN?: string;
@@ -200,12 +204,23 @@ export default {
           return jsonResponse({ error: 'Canal de Meta (Facebook/Instagram) no configurado.' }, 400);
         }
         const pageToken = await fetchPageAccessToken(pageId, sysToken);
-        await sendMetaSocialMessage({
-          pageId,
-          pageAccessToken: pageToken,
-          recipientId: convInfo.waId,
-          text,
-        });
+        if (convInfo.channel === 'instagram' && convInfo.waId.startsWith('ig_comment:')) {
+          const commentId = convInfo.waId.slice('ig_comment:'.length);
+          await sendInstagramCommentReply({
+            commentId,
+            pageId,
+            pageAccessToken: pageToken,
+            sysToken,
+            text,
+          });
+        } else {
+          await sendMetaSocialMessage({
+            pageId,
+            pageAccessToken: pageToken,
+            recipientId: convInfo.waId,
+            text,
+          });
+        }
       }
 
       // Guardar en Supabase y pausar el bot automáticamente si respondió un agente humano
@@ -428,12 +443,27 @@ export default {
 
       const pageToken = await fetchPageAccessToken(pageId, sysToken);
       const scopedCfg = { ...sbCfg, workspaceId };
-      const [messenger, instagram] = await Promise.all([
+      const [messenger, messengerReq, instagram, instagramReq, igComments] = await Promise.all([
         syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
+        syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
         syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
+        syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
+        syncInstagramComments({ igUserId, accessToken: sysToken, sbCfg: scopedCfg }),
       ]);
 
-      return jsonResponse({ ok: true, messenger, instagram });
+      return jsonResponse({
+        ok: true,
+        messenger: {
+          syncedConversations: messenger.syncedConversations + messengerReq.syncedConversations,
+          syncedMessages: messenger.syncedMessages + messengerReq.syncedMessages,
+        },
+        instagram: {
+          syncedConversations:
+            instagram.syncedConversations + instagramReq.syncedConversations + igComments.syncedConversations,
+          syncedMessages: instagram.syncedMessages + instagramReq.syncedMessages + igComments.syncedMessages,
+          comments: igComments,
+        },
+      });
     }
 
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
@@ -462,12 +492,18 @@ export default {
     // 8. Meta Webhook Event Receiver (POST)
     if (request.method === 'POST' && url.pathname === '/webhook') {
       const rawBody = await request.text();
-      if (env.META_APP_SECRET) {
-        const valid = await verifyMetaSignature(
-          rawBody,
-          request.headers.get('x-hub-signature-256'),
-          env.META_APP_SECRET
-        );
+      const webhookSecrets = [env.META_APP_SECRET, env.META_AIPOSTS_APP_SECRET].filter(
+        (s): s is string => typeof s === 'string' && s.length > 0
+      );
+      if (webhookSecrets.length > 0) {
+        const sig = request.headers.get('x-hub-signature-256');
+        let valid = false;
+        for (const sec of webhookSecrets) {
+          if (await verifyMetaSignature(rawBody, sig, sec)) {
+            valid = true;
+            break;
+          }
+        }
         if (!valid) {
           console.warn(JSON.stringify({ event: 'webhook_invalid_signature' }));
           return jsonResponse({ error: 'Invalid signature' }, 401);
@@ -662,6 +698,46 @@ async function handleSocialMessagingWebhook(
           text,
           msgType: 'text',
           externalMessageId: mid ? `meta:${channel}:${mid}` : undefined,
+          sentAtIso,
+        });
+      }
+    }
+
+    // Soportar comentarios en tiempo real vía entry[].changes[] (ej. Instagram comments)
+    for (const ch of entry.changes ?? []) {
+      if (ch.field !== 'comments' || channel !== 'instagram') continue;
+      const val = ch.value as unknown as {
+        id?: string;
+        text?: string;
+        from?: { id?: string; username?: string };
+      };
+      const commentId = String(val?.id ?? '').trim();
+      const body = String(val?.text ?? '').trim();
+      const username = String(val?.from?.username ?? '').trim();
+      if (!commentId || !body || username.toLowerCase() === 'dpanasoftve') continue;
+
+      const sentAtIso = new Date().toISOString();
+      const displayName = username ? `@${username}` : `Instagram ${commentId.slice(-6)}`;
+      const text = `💬 Comentario en post: ${body}`;
+
+      const sbState = await syncContactAndConversation(sbCfg, {
+        channel: 'instagram',
+        waId: `ig_comment:${commentId}`,
+        name: displayName,
+        phone: displayName,
+        lastPreview: text,
+        lastMessageAtIso: sentAtIso,
+        incrementUnread: true,
+        tagToAdd: 'Instagram',
+      });
+
+      if (sbState) {
+        await syncMessageRowToSupabase(sbCfg, {
+          conversationId: sbState.conversationId,
+          senderType: 'contact',
+          text,
+          msgType: 'text',
+          externalMessageId: `meta:ig_comment:${commentId}`,
           sentAtIso,
         });
       }
