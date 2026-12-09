@@ -77,6 +77,13 @@
      - Títulos y subtítulos del header adaptados con `text-primary` y `text-secondary-foreground/75`.
 - **Motivo:** Petición visual del usuario para enriquecer la estética del layout en modo claro y oscuro manteniendo contraste accesible WCAG AA/AAA.
 
+## ADR-017 — Puente Bidireccional Kalixto Worker + Supabase Realtime + Omnicanal Meta en Vivo (`2026-12-08 20:13:00-04:00`)
+- **Decisión:**
+  1. **Desacople SaaS Cero Mocks:** Refactorización de `SupabaseDataProvider` para operar 100% sobre Supabase PostgreSQL (`vflwtjqgrlphequdhpwu.supabase.co`) con Auth PKCE multi-tenant, Storage (`aiposts-media`, `aiposts-reels`) y Realtime activo en `messages`, `conversations` y `contacts`.
+  2. **Puente Seguro en Cloudflare Workers (`workers/bot-dpanasoft`):** El frontend nunca expone tokens de Meta ni claves secretas (`sb_secret_*`); toda publicación en Instagram (`POST /api/crm/publish-social`), sincronización de bandejas/comentarios/solicitudes (`POST /api/crm/sync-social-inbox`) y envío de mensajes omnicanal (`POST /api/crm/send-message` para WhatsApp Cloud API, Messenger, Instagram DM y `ig_comment:*` con Private Reply + respaldo público) se autentica con el JWT de Supabase del usuario y valida membresía en `workspace_members`.
+  3. **Webhooks Unificados en `/webhook`:** Soporte simultáneo para eventos de WhatsApp (`botDpanaSoft`), Facebook Page (`DPana Soft`) e Instagram (`@dpanasoftve`, incluyendo `messaging[]` y `changes[field="comments"]`), con soporte de doble secreto HMAC (`META_APP_SECRET` + `META_AIPOSTS_APP_SECRET`).
+- **Motivo:** Convertir AIPosts en una aplicación SaaS real en producción para `dPana Soft, C.A.` minimizando fricción operativa y garantizando aislamiento por `workspace_id`.
+
 
 
 
