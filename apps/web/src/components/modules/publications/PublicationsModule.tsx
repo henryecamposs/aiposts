@@ -352,7 +352,7 @@ export const PublicationsModule: React.FC = () => {
         maxWidth="3xl"
       >
         {selectedPost && (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-1">
             {/* Media y Métricas */}
             <div className="md:col-span-5 space-y-3">
               <div className="rounded-xl overflow-hidden bg-muted border border-border">
@@ -390,10 +390,6 @@ export const PublicationsModule: React.FC = () => {
                 </div>
               </div>
 
-              <p className="text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed bg-background p-3 rounded-xl border border-border max-h-40 overflow-y-auto">
-                {selectedPost.caption || 'Sin descripción'}
-              </p>
-
               {selectedPost.permalink && (
                 <a
                   href={selectedPost.permalink}
@@ -406,16 +402,27 @@ export const PublicationsModule: React.FC = () => {
               )}
             </div>
 
-            {/* Historial Completo de Comentarios/Conversaciones de la Publicación */}
+            {/* Copy encima + Historial Completo de Comentarios/Conversaciones de la Publicación */}
             <div className="md:col-span-7 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
+              <div className="p-3.5 rounded-xl bg-background border border-border space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    Copy de la publicación
+                  </span>
+                  <ChannelBadge channel={selectedPost.platform} compact />
+                </div>
+                <p className="text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto pr-1">
+                  {selectedPost.caption || 'Sin descripción'}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
                 <h4 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Comentarios y conversaciones ({selectedPost.comments.length})
                 </h4>
-                <ChannelBadge channel={selectedPost.platform} compact />
               </div>
 
-              <div className="flex-1 max-h-[340px] overflow-y-auto space-y-2 pr-1">
+              <div className="flex-1 max-h-[280px] overflow-y-auto space-y-2 pr-1">
                 {selectedPost.comments.length === 0 ? (
                   <div className="p-6 text-center text-xs text-muted-foreground bg-background rounded-xl border border-border">
                     Aún no hay comentarios registrados en esta publicación.

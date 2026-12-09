@@ -463,21 +463,21 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         />
       </div>
 
-      {/* Filtro de Canal */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      {/* Filtro de Canal en 2 filas sin scroll horizontal */}
+      <div className="grid grid-cols-2 gap-1.5">
         {CHANNEL_FILTERS.map((f) => (
           <button
             key={f.id}
             type="button"
             onClick={() => setChannelFilter(f.id)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition shrink-0 flex items-center gap-1.5 cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
               channelFilter === f.id
-                ? 'bg-primary text-primary-foreground'
+                ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'bg-background text-muted-foreground border border-border hover:text-foreground'
             }`}
           >
             {f.id !== 'all' && <ChannelBrandIcon channel={f.id} className="w-3.5 h-3.5" />}
-            <span>{f.label}</span>
+            <span className="truncate">{f.label}</span>
           </button>
         ))}
       </div>
