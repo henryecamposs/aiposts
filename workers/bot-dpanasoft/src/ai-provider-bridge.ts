@@ -149,12 +149,24 @@ export async function generateChannelAiReply(params: {
   incomingText: string;
   fallbackAiposUrl: string;
   fallbackGeminiKey?: string;
+  nodeSystemInstruction?: string;
+  useChannelConfig?: boolean;
+  ignoreAutoReplyFlag?: boolean;
+  temperatureOverride?: number;
 }): Promise<string | null> {
   const settings = await fetchWorkspaceAiSettings(params.sbCfg);
-  if (!settings.auto_reply_enabled) return null;
+  if (!params.ignoreAutoReplyFlag && !settings.auto_reply_enabled) return null;
 
   const channelPrompt = settings.channel_prompts?.[params.channel]?.trim();
-  const systemPrompt = channelPrompt || settings.generic_system_prompt || DEFAULT_GENERIC_PROMPT;
+  const baseChannelPrompt = channelPrompt || settings.generic_system_prompt || DEFAULT_GENERIC_PROMPT;
+  const nodePrompt = params.nodeSystemInstruction?.trim() || '';
+  const systemPrompt =
+    params.useChannelConfig === false && nodePrompt
+      ? nodePrompt
+      : nodePrompt && !nodePrompt.includes('Eres el asesor oficial de {{negocio.nombre}}')
+        ? `${baseChannelPrompt}\n\nInstrucciones adicionales del flujo:\n${nodePrompt}`
+        : baseChannelPrompt;
+  const temp = typeof params.temperatureOverride === 'number' ? params.temperatureOverride : 0.4;
 
   // Cargar últimos 8 mensajes del hilo en Supabase para contexto
   let history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
@@ -192,7 +204,7 @@ export async function generateChannelAiReply(params: {
         },
         body: JSON.stringify({
           model: settings.model_name || 'gpt-4o-mini',
-          temperature: 0.4,
+          temperature: temp,
           max_tokens: 350,
           messages: [
             { role: 'system', content: systemPrompt },
@@ -231,7 +243,7 @@ export async function generateChannelAiReply(params: {
               })),
               { role: 'user', parts: [{ text: params.incomingText }] },
             ],
-            generationConfig: { temperature: 0.4, maxOutputTokens: 350 },
+            generationConfig: { temperature: temp, maxOutputTokens: 350 },
           }),
         }
       );
@@ -255,7 +267,7 @@ export async function generateChannelAiReply(params: {
       body: JSON.stringify({
         type: 'text',
         model: 'aipos-text',
-        temperature: 0.4,
+        temperature: temp,
         messages: [
           { role: 'system', content: systemPrompt },
           ...history.slice(-6),

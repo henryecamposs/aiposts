@@ -6,6 +6,7 @@ import {
   useAppStore,
   type AutomationFlow,
   type BotVariable,
+  type ChannelBotExecutionMode,
   type ConnectChannelInput,
   type Contact,
   type CreateWorkspaceInput,
@@ -590,5 +591,34 @@ export function useSaveWorkspaceAiConfigMutation() {
   return useMutation({
     mutationFn: (input: UpdateWorkspaceAiConfigInput) => getDataProvider().saveWorkspaceAiConfig(input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['workspace-ai-config'] }),
+  });
+}
+
+export function useChannelBotPoliciesQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['channel-bot-policies', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listChannelBotPolicies(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
+}
+
+export function useSaveChannelBotPolicyMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: (input: {
+      channel: SocialChannelType;
+      executionMode: ChannelBotExecutionMode;
+      grantedByUser?: boolean;
+    }) =>
+      getDataProvider().saveChannelBotPolicy({
+        workspaceId,
+        channel: input.channel,
+        executionMode: input.executionMode,
+        grantedByUser: input.grantedByUser,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['channel-bot-policies'] }),
   });
 }

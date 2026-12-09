@@ -26,10 +26,12 @@ import {
   type BotVariable,
   type ContactCrmCategory,
   type FlowNode,
+  type PostMatchMode,
   type StoreBranch,
   type StoreProduct,
 } from '@aiposts/core';
-import { Badge, Button, Input, Textarea } from '@/components/ui/Primitives';
+import { useSocialPostsQuery, useWorkspaceAiConfigQuery } from '@/hooks/queries/useAppQueries';
+import { Badge, Button, ChannelBadge, Input, Textarea } from '@/components/ui/Primitives';
 import { NODE_BADGE_LABEL } from './BotNodeCard';
 
 interface BotNodeInspectorProps {
@@ -56,6 +58,9 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
   onDuplicateNode,
 }) => {
   const [varPickerOpen, setVarPickerOpen] = useState(false);
+  const [postPlatformFilter, setPostPlatformFilter] = useState<'all' | 'instagram' | 'facebook'>('all');
+  const { data: socialPosts = [] } = useSocialPostsQuery('all');
+  const { data: workspaceAiConfig } = useWorkspaceAiConfigQuery();
   const isTrigger = node.type === 'trigger';
 
   const insertVariableIntoBody = (token: string) => {
@@ -290,54 +295,228 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
 
           {(node.triggerConfig?.triggerType === 'post_comment_or_like' ||
             node.triggerConfig?.triggerType === 'post_comment' ||
-            node.triggerConfig?.triggerType === 'post_like_reaction') && (
-            <div className="space-y-2 pt-1 border-t border-border">
-              <div>
-                <label className="block font-semibold mb-1">
-                  Publicación específica a monitorear (ID o título del post/Reel)
-                </label>
-                <Input
-                  value={node.triggerConfig?.targetPostLabel ?? 'Reel Lanzamiento Combo POS (-20%)'}
-                  onChange={(e) =>
-                    onChangeNode({
-                      ...node,
-                      triggerConfig: {
-                        triggerType: node.triggerConfig?.triggerType ?? 'post_comment_or_like',
-                        keywords: node.triggerConfig?.keywords ?? [],
-                        matchMode: node.triggerConfig?.matchMode ?? 'any',
-                        ...node.triggerConfig,
-                        targetPostLabel: e.target.value,
-                      },
-                    })
-                  }
-                  placeholder="Ej: Reel Promoción Fin de Semana"
-                />
+            node.triggerConfig?.triggerType === 'post_like_reaction') && (() => {
+            const postMatchMode: PostMatchMode =
+              node.triggerConfig?.postMatchMode ??
+              (node.triggerConfig?.targetPostId || node.triggerConfig?.targetPostExternalId
+                ? 'specific_post'
+                : node.triggerConfig?.postCaptionKeywords?.length
+                  ? 'caption_match'
+                  : 'all_posts');
+            const captionKeywords = node.triggerConfig?.postCaptionKeywords ?? [];
+            const captionLogic = node.triggerConfig?.postCaptionMatchLogic ?? 'any';
+            const filteredPosts = socialPosts.filter(
+              (p) => postPlatformFilter === 'all' || p.platform === postPlatformFilter
+            );
+            const matchingPostsCount = socialPosts.filter((p) => {
+              if (
+                node.triggerConfig?.targetPostPlatform &&
+                p.platform !== node.triggerConfig.targetPostPlatform
+              ) {
+                return false;
+              }
+              if (captionKeywords.length === 0) return true;
+              const hay = (p.caption || '').toLowerCase();
+              return captionLogic === 'all'
+                ? captionKeywords.every((k) => hay.includes(k.toLowerCase()))
+                : captionKeywords.some((k) => hay.includes(k.toLowerCase()));
+            }).length;
+
+            const patchTrigger = (patch: Partial<NonNullable<FlowNode['triggerConfig']>>) =>
+              onChangeNode({
+                ...node,
+                triggerConfig: {
+                  triggerType: node.triggerConfig?.triggerType ?? 'post_comment_or_like',
+                  keywords: node.triggerConfig?.keywords ?? [],
+                  matchMode: node.triggerConfig?.matchMode ?? 'any',
+                  ...node.triggerConfig,
+                  ...patch,
+                },
+              });
+
+            return (
+              <div className="space-y-2.5 pt-2 border-t border-border">
+                <div>
+                  <label className="block font-semibold mb-1.5">
+                    ¿Qué publicaciones activan este disparador?
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'specific_post', label: 'Publicación específica' },
+                        { id: 'caption_match', label: 'Texto / Hashtag' },
+                        { id: 'all_posts', label: 'Todas' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => patchTrigger({ postMatchMode: m.id })}
+                        className={`px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition cursor-pointer ${
+                          postMatchMode === m.id
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {postMatchMode === 'specific_post' && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-card border border-border">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[11px]">
+                        Selecciona publicación de Instagram o Facebook
+                      </span>
+                      <div className="flex gap-1">
+                        {(['all', 'instagram', 'facebook'] as const).map((plat) => (
+                          <button
+                            key={plat}
+                            type="button"
+                            onClick={() => setPostPlatformFilter(plat)}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer ${
+                              postPlatformFilter === plat
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-secondary text-muted-foreground'
+                            }`}
+                          >
+                            {plat === 'all' ? 'Todas' : plat === 'instagram' ? 'IG' : 'FB'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredPosts.length === 0 ? (
+                      <div className="text-[11px] text-muted-foreground py-2">
+                        No hay publicaciones sincronizadas aún. Sincroniza en el módulo Publicaciones o escribe un filtro abajo:
+                      </div>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                        {filteredPosts.slice(0, 25).map((post) => {
+                          const isSelected =
+                            node.triggerConfig?.targetPostId === post.id ||
+                            (Boolean(node.triggerConfig?.targetPostExternalId) &&
+                              node.triggerConfig?.targetPostExternalId === post.externalPostId);
+                          return (
+                            <button
+                              key={post.id}
+                              type="button"
+                              onClick={() =>
+                                patchTrigger({
+                                  postMatchMode: 'specific_post',
+                                  targetPostId: post.id,
+                                  targetPostExternalId: post.externalPostId,
+                                  targetPostPlatform: post.platform,
+                                  targetPostLabel: (post.caption || post.externalPostId).slice(0, 70),
+                                })
+                              }
+                              className={`w-full text-left p-2 rounded-xl border flex items-center gap-2 transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-secondary border-primary'
+                                  : 'bg-background border-border hover:border-primary/40'
+                              }`}
+                            >
+                              {post.thumbnailUrl || post.mediaUrl ? (
+                                <img
+                                  src={post.thumbnailUrl || post.mediaUrl}
+                                  alt="Post"
+                                  className="w-10 h-10 rounded-lg object-cover shrink-0 border border-border"
+                                />
+                              ) : (
+                                <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center text-[10px] font-bold shrink-0">
+                                  {post.platform === 'instagram' ? 'IG' : 'FB'}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <ChannelBadge channel={post.platform} compact />
+                                  <span className="text-[10px] text-muted-foreground">
+                                    ❤️ {post.likesCount} · 💬 {post.commentsCount}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-medium truncate mt-0.5">
+                                  {post.caption || `Publicación ${post.externalPostId}`}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <Input
+                      value={node.triggerConfig?.targetPostLabel ?? ''}
+                      onChange={(e) => patchTrigger({ targetPostLabel: e.target.value })}
+                      placeholder="Etiqueta o título manual de la publicación..."
+                    />
+                  </div>
+                )}
+
+                {postMatchMode === 'caption_match' && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-card border border-border">
+                    <label className="block font-semibold text-[11px]">
+                      Textos o hashtags que debe contener la publicación (separados por coma)
+                    </label>
+                    <Input
+                      value={captionKeywords.join(', ')}
+                      onChange={(e) =>
+                        patchTrigger({
+                          postMatchMode: 'caption_match',
+                          postCaptionKeywords: e.target.value
+                            .split(',')
+                            .map((k) => k.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="Ej: Gran oferta, #granoferta, promo"
+                    />
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => patchTrigger({ postCaptionMatchLogic: 'any' })}
+                          className={`px-2 py-1 rounded-lg border cursor-pointer ${
+                            captionLogic === 'any'
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-background border-border text-muted-foreground'
+                          }`}
+                        >
+                          Cualquiera
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patchTrigger({ postCaptionMatchLogic: 'all' })}
+                          className={`px-2 py-1 rounded-lg border cursor-pointer ${
+                            captionLogic === 'all'
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-background border-border text-muted-foreground'
+                          }`}
+                        >
+                          Todas las frases
+                        </button>
+                      </div>
+                      <Badge tone={matchingPostsCount > 0 ? 'lime' : 'neutral'}>
+                        {matchingPostsCount} publicaciones coinciden
+                      </Badge>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Respuesta pública automática en el comentario (antes de abrir el DM)
+                  </label>
+                  <Input
+                    value={node.triggerConfig?.autoPublicCommentReply ?? ''}
+                    onChange={(e) => patchTrigger({ autoPublicCommentReply: e.target.value })}
+                    placeholder="Opcional: ¡Gracias por comentar! Te enviamos info al DM."
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">
-                  Respuesta pública automática en el comentario (antes de abrir el DM)
-                </label>
-                <Input
-                  value={
-                    node.triggerConfig?.autoPublicCommentReply ??
-                    '¡Gracias por comentar! 🙌 Ya te enviamos toda la información a tu mensaje privado.'
-                  }
-                  onChange={(e) =>
-                    onChangeNode({
-                      ...node,
-                      triggerConfig: {
-                        triggerType: node.triggerConfig?.triggerType ?? 'post_comment_or_like',
-                        keywords: node.triggerConfig?.keywords ?? [],
-                        matchMode: node.triggerConfig?.matchMode ?? 'any',
-                        ...node.triggerConfig,
-                        autoPublicCommentReply: e.target.value,
-                      },
-                    })
-                  }
-                />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div>
             <label className="block font-semibold mb-1">
@@ -932,20 +1111,60 @@ export const BotNodeInspector: React.FC<BotNodeInspectorProps> = ({
       {/* ================= 8. RESPUESTA IA CON SYSTEM INSTRUCTION PROMPT Y MEMORIA ================= */}
       {node.type === 'ai_reply' && (
         <div className="p-3 rounded-xl bg-background border border-border space-y-2.5">
+          <div className="p-2.5 rounded-xl bg-card border border-primary/30 space-y-1.5">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={node.aiConfig?.useChannelAiConfig ?? true}
+                onChange={(e) =>
+                  onChangeNode({
+                    ...node,
+                    aiConfig: {
+                      systemInstruction: node.aiConfig?.systemInstruction ?? '',
+                      keepConversationHistory: true,
+                      maxHistoryTurns: 12,
+                      includeBranchesContext: true,
+                      includeCatalogContext: true,
+                      includeVariablesContext: true,
+                      temperature: 0.4,
+                      ...node.aiConfig,
+                      useChannelAiConfig: e.target.checked,
+                    },
+                  })
+                }
+              />
+              <span className="font-semibold text-primary">
+                Usar configuración de IA del canal y cuenta (Recomendado)
+              </span>
+            </label>
+            <div className="text-[11px] text-muted-foreground pl-5">
+              Proveedor activo:{' '}
+              <strong className="text-foreground">
+                {workspaceAiConfig?.providerMode === 'gemini'
+                  ? `Gemini (${workspaceAiConfig.modelName || 'gemini-2.5-flash'})`
+                  : workspaceAiConfig?.providerMode === 'openai'
+                    ? `ChatGPT (${workspaceAiConfig.modelName || 'gpt-4o-mini'})`
+                    : 'AIPOS API (Incluida)'}
+              </strong>
+              {workspaceAiConfig?.hasCustomApiKey ? ' · API Key configurada ✓' : ''}
+            </div>
+          </div>
+
           <div>
             <label className="block font-semibold text-primary mb-1">
-              System Instruction Prompt (Instrucciones del Asistente IA)
+              {(node.aiConfig?.useChannelAiConfig ?? true)
+                ? 'Instrucciones adicionales del nodo (se combinan con el prompt del canal)'
+                : 'System Instruction Prompt personalizado (solo este nodo)'}
             </label>
             <Textarea
               rows={3}
-              value={
-                node.aiConfig?.systemInstruction ??
-                'Eres el asesor oficial de {{negocio.nombre}}. Responde de forma clara usando el catálogo con stock por sucursal, precios y horarios. Si el cliente quiere comprar, guíalo al carrito.'
-              }
+              value={node.aiConfig?.systemInstruction ?? ''}
+              placeholder="Opcional: agrega reglas específicas para este flujo (ej. priorizar promo de hoy). Si se deja vacío, usará el prompt configurado en el canal/cuenta."
               onChange={(e) =>
                 onChangeNode({
                   ...node,
                   aiConfig: {
+                    useChannelAiConfig: node.aiConfig?.useChannelAiConfig ?? true,
                     keepConversationHistory: true,
                     maxHistoryTurns: 12,
                     includeBranchesContext: true,

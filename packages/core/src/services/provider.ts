@@ -9,6 +9,8 @@ import type {
   AppUser,
   AutomationFlow,
   BotVariable,
+  ChannelBotExecutionMode,
+  ChannelBotPolicy,
   ConnectedChannel,
   Contact,
   ContactCrmCategory,
@@ -203,6 +205,15 @@ export interface IDataProvider {
   // Configuración IA Dual + Prompts por Canal
   getWorkspaceAiConfig(workspaceId: string): Promise<WorkspaceAiConfig>;
   saveWorkspaceAiConfig(input: UpdateWorkspaceAiConfigInput): Promise<WorkspaceAiConfig>;
+
+  // Políticas de ejecución de Bots por Canal (Worker vs AIPosts vs Ambos)
+  listChannelBotPolicies(workspaceId: string): Promise<ChannelBotPolicy[]>;
+  saveChannelBotPolicy(input: {
+    workspaceId: string;
+    channel: SocialChannelType;
+    executionMode: ChannelBotExecutionMode;
+    grantedByUser?: boolean;
+  }): Promise<ChannelBotPolicy>;
 
   // Studio + Colas
   getStudioDraft(workspaceId: string): Promise<StudioDraft>;
@@ -1171,6 +1182,37 @@ export class MockDataProvider implements IDataProvider {
     };
     this.aiConfigs[input.workspaceId] = next;
     return next;
+  }
+
+  private channelPolicies: Record<string, ChannelBotPolicy[]> = {};
+
+  async listChannelBotPolicies(workspaceId: string): Promise<ChannelBotPolicy[]> {
+    if (this.channelPolicies[workspaceId]) return this.channelPolicies[workspaceId];
+    return [
+      { channel: 'whatsapp', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+      { channel: 'instagram', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+      { channel: 'facebook', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+    ];
+  }
+
+  async saveChannelBotPolicy(input: {
+    workspaceId: string;
+    channel: SocialChannelType;
+    executionMode: ChannelBotExecutionMode;
+  }): Promise<ChannelBotPolicy> {
+    const list = await this.listChannelBotPolicies(input.workspaceId);
+    const updated: ChannelBotPolicy = {
+      channel: input.channel,
+      executionMode: input.executionMode,
+      workerEnabled: input.executionMode === 'worker_only' || input.executionMode === 'both',
+      aipostsEnabled: input.executionMode === 'aiposts_only' || input.executionMode === 'both',
+      consentGrantedAt: new Date().toISOString(),
+    };
+    this.channelPolicies[input.workspaceId] = [
+      ...list.filter((p) => p.channel !== input.channel),
+      updated,
+    ];
+    return updated;
   }
 }
 
@@ -3348,6 +3390,71 @@ export class SupabaseDataProvider implements IDataProvider {
       throw new Error(json.error ?? `No se pudo guardar la configuración IA (${resp.status}).`);
     }
     return json.config;
+  }
+
+  async listChannelBotPolicies(workspaceId: string): Promise<ChannelBotPolicy[]> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      return [
+        { channel: 'whatsapp', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+        { channel: 'instagram', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+        { channel: 'facebook', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+      ];
+    }
+    const resp = await fetch(
+      `${this.botWorkerUrl}/api/crm/channel-bot-policies?workspace_id=${encodeURIComponent(workspaceId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      policies?: ChannelBotPolicy[];
+    };
+    if (!resp.ok || !json.ok || !Array.isArray(json.policies)) {
+      return [
+        { channel: 'whatsapp', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+        { channel: 'instagram', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+        { channel: 'facebook', executionMode: 'both', workerEnabled: true, aipostsEnabled: true },
+      ];
+    }
+    return json.policies;
+  }
+
+  async saveChannelBotPolicy(input: {
+    workspaceId: string;
+    channel: SocialChannelType;
+    executionMode: ChannelBotExecutionMode;
+    grantedByUser?: boolean;
+  }): Promise<ChannelBotPolicy> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/channel-bot-policies`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        workspace_id: input.workspaceId,
+        channel: input.channel,
+        execution_mode: input.executionMode,
+        granted_by_user: input.grantedByUser ?? true,
+      }),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      policy?: ChannelBotPolicy;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok || !json.policy) {
+      throw new Error(json.error ?? `No se pudo guardar la política del canal (${resp.status}).`);
+    }
+    return json.policy;
   }
 }
 

@@ -123,7 +123,19 @@ export interface UserInputConfig {
   branchPerOption?: boolean;
 }
 
+export type PostMatchMode = 'specific_post' | 'caption_match' | 'all_posts';
+export type ChannelBotExecutionMode = 'worker_only' | 'aiposts_only' | 'both';
+
+export interface ChannelBotPolicy {
+  channel: SocialChannelType;
+  executionMode: ChannelBotExecutionMode;
+  workerEnabled: boolean;
+  aipostsEnabled: boolean;
+  consentGrantedAt?: string;
+}
+
 export interface AiReplyConfig {
+  useChannelAiConfig?: boolean;
   systemInstruction: string;
   keepConversationHistory: boolean;
   maxHistoryTurns: number;
@@ -174,8 +186,13 @@ export interface TriggerNodeConfig {
   triggerType: BotTriggerType;
   keywords: string[];
   matchMode: 'contains' | 'exact' | 'any';
+  postMatchMode?: PostMatchMode;
   targetPostId?: string;
+  targetPostExternalId?: string;
+  targetPostPlatform?: 'instagram' | 'facebook';
   targetPostLabel?: string;
+  postCaptionKeywords?: string[];
+  postCaptionMatchLogic?: 'any' | 'all';
   autoPublicCommentReply?: string;
   inactivityHoursForWelcome?: number;
   webhookKey?: string;

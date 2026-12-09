@@ -55,6 +55,7 @@ import {
   type BotTriggerType,
   type BotVariable,
   type BotVariableFormValues,
+  type ChannelBotExecutionMode,
   type FlowEdge,
   type FlowNode,
   type FlowNodeType,
@@ -75,6 +76,7 @@ import {
   useAgentsQuery,
   useBotVariablesQuery,
   useBranchesQuery,
+  useChannelBotPoliciesQuery,
   useCreateOrderMutation,
   useDeleteBotVariableMutation,
   useDeleteFlowMutation,
@@ -83,6 +85,7 @@ import {
   usePaymentMethodsQuery,
   useProductsQuery,
   useSaveBotVariableMutation,
+  useSaveChannelBotPolicyMutation,
   useSaveFlowMutation,
   useToggleFlowMutation,
 } from '@/hooks/queries/useAppQueries';
@@ -236,9 +239,11 @@ const FlowsModuleContent: React.FC = () => {
   const { data: paymentMethods = [] } = usePaymentMethodsQuery();
   const { data: variables = [] } = useBotVariablesQuery();
   const { data: agents = [] } = useAgentsQuery();
+  const { data: channelPolicies = [] } = useChannelBotPoliciesQuery();
 
   const toggleFlow = useToggleFlowMutation();
   const saveFlow = useSaveFlowMutation();
+  const saveChannelPolicy = useSaveChannelBotPolicyMutation();
   const deleteFlow = useDeleteFlowMutation();
   const duplicateFlow = useDuplicateFlowMutation();
   const saveVariable = useSaveBotVariableMutation();
@@ -267,6 +272,10 @@ const FlowsModuleContent: React.FC = () => {
   const [viewingSystemVar, setViewingSystemVar] = useState<SystemVariableInfo | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState<boolean>(false);
   const [botBarCollapsed, setBotBarCollapsed] = useState<boolean>(true);
+  const [channelConsentModalOpen, setChannelConsentModalOpen] = useState<boolean>(false);
+  const [consentDraftModes, setConsentDraftModes] = useState<
+    Partial<Record<SocialChannelType, ChannelBotExecutionMode>>
+  >({});
 
   // Campos para Editar Bot Rápido
   const [editName, setEditName] = useState('');
@@ -1202,9 +1211,19 @@ const FlowsModuleContent: React.FC = () => {
                       size="sm"
                       className="h-8 px-2.5"
                       onClick={async () => {
+                        if (activeFlow.status !== 'active') {
+                          const initial: Partial<Record<SocialChannelType, ChannelBotExecutionMode>> = {};
+                          for (const ch of activeFlow.channels) {
+                            const found = channelPolicies.find((p) => p.channel === ch);
+                            initial[ch] = found?.executionMode ?? 'both';
+                          }
+                          setConsentDraftModes(initial);
+                          setChannelConsentModalOpen(true);
+                          return;
+                        }
                         const res = await toggleFlow.mutateAsync(activeFlow.id);
                         setDraftFlow(res);
-                        toast.success(res.status === 'active' ? 'Bot activado' : 'Bot en pausa');
+                        toast.success('Bot en pausa');
                       }}
                     >
                       {activeFlow.status === 'active' ? (
@@ -1282,9 +1301,37 @@ const FlowsModuleContent: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {activeFlow.channels.map((ch) => (
-                    <ChannelBadge key={ch} channel={ch} />
-                  ))}
+                  {activeFlow.channels.map((ch) => {
+                    const pol = channelPolicies.find((p) => p.channel === ch);
+                    const modeLabel =
+                      pol?.executionMode === 'aiposts_only'
+                        ? 'Solo AIPosts'
+                        : pol?.executionMode === 'worker_only'
+                          ? 'Solo Worker'
+                          : 'Ambos bots';
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => {
+                          const initial: Partial<Record<SocialChannelType, ChannelBotExecutionMode>> = {};
+                          for (const c of activeFlow.channels) {
+                            const found = channelPolicies.find((p) => p.channel === c);
+                            initial[c] = found?.executionMode ?? 'both';
+                          }
+                          setConsentDraftModes(initial);
+                          setChannelConsentModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2 py-0.5 hover:border-primary/50 transition cursor-pointer"
+                        title="Configurar permisos de Bot Worker vs AIPosts para este canal"
+                      >
+                        <ChannelBadge channel={ch} compact />
+                        <span className="text-[10px] font-semibold text-muted-foreground">
+                          · {modeLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1459,6 +1506,114 @@ const FlowsModuleContent: React.FC = () => {
         </ModalDialog>
       )}
 
+      {/* Modal de Permiso y Cesión de Canal (Bot Worker vs AIPosts vs Ambos) */}
+      {channelConsentModalOpen && activeFlow && (
+        <ModalDialog
+          open={channelConsentModalOpen}
+          onClose={() => setChannelConsentModalOpen(false)}
+          title="Permisos de Bot por Canal"
+          subtitle="Elige si cada canal usará solo AIPosts (desactivando el Bot Worker), ambos bots juntos o solo el Worker."
+        >
+          <div className="space-y-3 text-xs">
+            {activeFlow.channels.map((ch) => {
+              const mode = consentDraftModes[ch] ?? 'both';
+              const channelLabel =
+                ch === 'whatsapp'
+                  ? 'WhatsApp (tiene Bot Worker Kalixto)'
+                  : ch === 'instagram'
+                    ? 'Instagram (DMs y Comentarios)'
+                    : ch === 'facebook'
+                      ? 'Facebook (Messenger y Comentarios)'
+                      : ch;
+              return (
+                <div key={ch} className="p-3 rounded-xl bg-background border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">{channelLabel}</span>
+                    <ChannelBadge channel={ch} compact />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'aiposts_only',
+                          title: 'Ceder a AIPosts',
+                          desc: 'Desactiva Bot Worker',
+                        },
+                        {
+                          id: 'both',
+                          title: 'Usar ambos bots',
+                          desc: 'AIPosts + Worker/IA',
+                        },
+                        {
+                          id: 'worker_only',
+                          title: 'Solo Bot Worker',
+                          desc: 'Pausa flujos AIPosts',
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setConsentDraftModes((prev) => ({
+                            ...prev,
+                            [ch]: opt.id,
+                          }))
+                        }
+                        className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                          mode === opt.id
+                            ? 'bg-secondary border-primary text-foreground'
+                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{opt.title}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChannelConsentModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                onClick={async () => {
+                  try {
+                    for (const ch of activeFlow.channels) {
+                      const mode = consentDraftModes[ch] ?? 'both';
+                      await saveChannelPolicy.mutateAsync({
+                        channel: ch,
+                        executionMode: mode,
+                        grantedByUser: true,
+                      });
+                    }
+                    if (activeFlow.status !== 'active') {
+                      const res = await toggleFlow.mutateAsync(activeFlow.id);
+                      setDraftFlow(res);
+                    }
+                    setChannelConsentModalOpen(false);
+                    toast.success('Permisos de canal guardados y Bot AIPosts activado.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Error guardando permisos de canal');
+                  }
+                }}
+              >
+                Confirmar permisos y Activar Bot
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
       {/* ======================================================================== */}
       {/* SIMULADOR DESPLEGABLE EN SLIDE-OVER CON BOTÓN "X" */}
       {/* ======================================================================== */}
@@ -1574,6 +1729,114 @@ const FlowsModuleContent: React.FC = () => {
         </ModalDialog>
       )}
 
+      {/* Modal de Permiso y Cesión de Canal (Bot Worker vs AIPosts vs Ambos) */}
+      {channelConsentModalOpen && activeFlow && (
+        <ModalDialog
+          open={channelConsentModalOpen}
+          onClose={() => setChannelConsentModalOpen(false)}
+          title="Permisos de Bot por Canal"
+          subtitle="Elige si cada canal usará solo AIPosts (desactivando el Bot Worker), ambos bots juntos o solo el Worker."
+        >
+          <div className="space-y-3 text-xs">
+            {activeFlow.channels.map((ch) => {
+              const mode = consentDraftModes[ch] ?? 'both';
+              const channelLabel =
+                ch === 'whatsapp'
+                  ? 'WhatsApp (tiene Bot Worker Kalixto)'
+                  : ch === 'instagram'
+                    ? 'Instagram (DMs y Comentarios)'
+                    : ch === 'facebook'
+                      ? 'Facebook (Messenger y Comentarios)'
+                      : ch;
+              return (
+                <div key={ch} className="p-3 rounded-xl bg-background border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">{channelLabel}</span>
+                    <ChannelBadge channel={ch} compact />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'aiposts_only',
+                          title: 'Ceder a AIPosts',
+                          desc: 'Desactiva Bot Worker',
+                        },
+                        {
+                          id: 'both',
+                          title: 'Usar ambos bots',
+                          desc: 'AIPosts + Worker/IA',
+                        },
+                        {
+                          id: 'worker_only',
+                          title: 'Solo Bot Worker',
+                          desc: 'Pausa flujos AIPosts',
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setConsentDraftModes((prev) => ({
+                            ...prev,
+                            [ch]: opt.id,
+                          }))
+                        }
+                        className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                          mode === opt.id
+                            ? 'bg-secondary border-primary text-foreground'
+                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{opt.title}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChannelConsentModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                onClick={async () => {
+                  try {
+                    for (const ch of activeFlow.channels) {
+                      const mode = consentDraftModes[ch] ?? 'both';
+                      await saveChannelPolicy.mutateAsync({
+                        channel: ch,
+                        executionMode: mode,
+                        grantedByUser: true,
+                      });
+                    }
+                    if (activeFlow.status !== 'active') {
+                      const res = await toggleFlow.mutateAsync(activeFlow.id);
+                      setDraftFlow(res);
+                    }
+                    setChannelConsentModalOpen(false);
+                    toast.success('Permisos de canal guardados y Bot AIPosts activado.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Error guardando permisos de canal');
+                  }
+                }}
+              >
+                Confirmar permisos y Activar Bot
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
       {/* MODAL ELIMINAR BOT CON CONFIRMACIÓN POR NOMBRE */}
       {activeFlow && (
         <ModalDialog
@@ -1632,6 +1895,114 @@ const FlowsModuleContent: React.FC = () => {
                 }}
               >
                 Confirmar y Eliminar
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
+      {/* Modal de Permiso y Cesión de Canal (Bot Worker vs AIPosts vs Ambos) */}
+      {channelConsentModalOpen && activeFlow && (
+        <ModalDialog
+          open={channelConsentModalOpen}
+          onClose={() => setChannelConsentModalOpen(false)}
+          title="Permisos de Bot por Canal"
+          subtitle="Elige si cada canal usará solo AIPosts (desactivando el Bot Worker), ambos bots juntos o solo el Worker."
+        >
+          <div className="space-y-3 text-xs">
+            {activeFlow.channels.map((ch) => {
+              const mode = consentDraftModes[ch] ?? 'both';
+              const channelLabel =
+                ch === 'whatsapp'
+                  ? 'WhatsApp (tiene Bot Worker Kalixto)'
+                  : ch === 'instagram'
+                    ? 'Instagram (DMs y Comentarios)'
+                    : ch === 'facebook'
+                      ? 'Facebook (Messenger y Comentarios)'
+                      : ch;
+              return (
+                <div key={ch} className="p-3 rounded-xl bg-background border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">{channelLabel}</span>
+                    <ChannelBadge channel={ch} compact />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'aiposts_only',
+                          title: 'Ceder a AIPosts',
+                          desc: 'Desactiva Bot Worker',
+                        },
+                        {
+                          id: 'both',
+                          title: 'Usar ambos bots',
+                          desc: 'AIPosts + Worker/IA',
+                        },
+                        {
+                          id: 'worker_only',
+                          title: 'Solo Bot Worker',
+                          desc: 'Pausa flujos AIPosts',
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setConsentDraftModes((prev) => ({
+                            ...prev,
+                            [ch]: opt.id,
+                          }))
+                        }
+                        className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                          mode === opt.id
+                            ? 'bg-secondary border-primary text-foreground'
+                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{opt.title}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChannelConsentModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                onClick={async () => {
+                  try {
+                    for (const ch of activeFlow.channels) {
+                      const mode = consentDraftModes[ch] ?? 'both';
+                      await saveChannelPolicy.mutateAsync({
+                        channel: ch,
+                        executionMode: mode,
+                        grantedByUser: true,
+                      });
+                    }
+                    if (activeFlow.status !== 'active') {
+                      const res = await toggleFlow.mutateAsync(activeFlow.id);
+                      setDraftFlow(res);
+                    }
+                    setChannelConsentModalOpen(false);
+                    toast.success('Permisos de canal guardados y Bot AIPosts activado.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Error guardando permisos de canal');
+                  }
+                }}
+              >
+                Confirmar permisos y Activar Bot
               </Button>
             </div>
           </div>
@@ -1908,6 +2279,114 @@ const FlowsModuleContent: React.FC = () => {
         </ModalDialog>
       )}
 
+      {/* Modal de Permiso y Cesión de Canal (Bot Worker vs AIPosts vs Ambos) */}
+      {channelConsentModalOpen && activeFlow && (
+        <ModalDialog
+          open={channelConsentModalOpen}
+          onClose={() => setChannelConsentModalOpen(false)}
+          title="Permisos de Bot por Canal"
+          subtitle="Elige si cada canal usará solo AIPosts (desactivando el Bot Worker), ambos bots juntos o solo el Worker."
+        >
+          <div className="space-y-3 text-xs">
+            {activeFlow.channels.map((ch) => {
+              const mode = consentDraftModes[ch] ?? 'both';
+              const channelLabel =
+                ch === 'whatsapp'
+                  ? 'WhatsApp (tiene Bot Worker Kalixto)'
+                  : ch === 'instagram'
+                    ? 'Instagram (DMs y Comentarios)'
+                    : ch === 'facebook'
+                      ? 'Facebook (Messenger y Comentarios)'
+                      : ch;
+              return (
+                <div key={ch} className="p-3 rounded-xl bg-background border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">{channelLabel}</span>
+                    <ChannelBadge channel={ch} compact />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'aiposts_only',
+                          title: 'Ceder a AIPosts',
+                          desc: 'Desactiva Bot Worker',
+                        },
+                        {
+                          id: 'both',
+                          title: 'Usar ambos bots',
+                          desc: 'AIPosts + Worker/IA',
+                        },
+                        {
+                          id: 'worker_only',
+                          title: 'Solo Bot Worker',
+                          desc: 'Pausa flujos AIPosts',
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setConsentDraftModes((prev) => ({
+                            ...prev,
+                            [ch]: opt.id,
+                          }))
+                        }
+                        className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                          mode === opt.id
+                            ? 'bg-secondary border-primary text-foreground'
+                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{opt.title}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChannelConsentModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                onClick={async () => {
+                  try {
+                    for (const ch of activeFlow.channels) {
+                      const mode = consentDraftModes[ch] ?? 'both';
+                      await saveChannelPolicy.mutateAsync({
+                        channel: ch,
+                        executionMode: mode,
+                        grantedByUser: true,
+                      });
+                    }
+                    if (activeFlow.status !== 'active') {
+                      const res = await toggleFlow.mutateAsync(activeFlow.id);
+                      setDraftFlow(res);
+                    }
+                    setChannelConsentModalOpen(false);
+                    toast.success('Permisos de canal guardados y Bot AIPosts activado.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Error guardando permisos de canal');
+                  }
+                }}
+              >
+                Confirmar permisos y Activar Bot
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
       {/* MODAL VER VARIABLE DE SISTEMA (GLOBAL) */}
       {viewingSystemVar && (
         <ModalDialog
@@ -1975,6 +2454,114 @@ const FlowsModuleContent: React.FC = () => {
             <div className="flex justify-end pt-2 border-t border-border">
               <Button variant="secondary" size="sm" onClick={() => setViewingSystemVar(null)}>
                 Cerrar
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
+      {/* Modal de Permiso y Cesión de Canal (Bot Worker vs AIPosts vs Ambos) */}
+      {channelConsentModalOpen && activeFlow && (
+        <ModalDialog
+          open={channelConsentModalOpen}
+          onClose={() => setChannelConsentModalOpen(false)}
+          title="Permisos de Bot por Canal"
+          subtitle="Elige si cada canal usará solo AIPosts (desactivando el Bot Worker), ambos bots juntos o solo el Worker."
+        >
+          <div className="space-y-3 text-xs">
+            {activeFlow.channels.map((ch) => {
+              const mode = consentDraftModes[ch] ?? 'both';
+              const channelLabel =
+                ch === 'whatsapp'
+                  ? 'WhatsApp (tiene Bot Worker Kalixto)'
+                  : ch === 'instagram'
+                    ? 'Instagram (DMs y Comentarios)'
+                    : ch === 'facebook'
+                      ? 'Facebook (Messenger y Comentarios)'
+                      : ch;
+              return (
+                <div key={ch} className="p-3 rounded-xl bg-background border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">{channelLabel}</span>
+                    <ChannelBadge channel={ch} compact />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'aiposts_only',
+                          title: 'Ceder a AIPosts',
+                          desc: 'Desactiva Bot Worker',
+                        },
+                        {
+                          id: 'both',
+                          title: 'Usar ambos bots',
+                          desc: 'AIPosts + Worker/IA',
+                        },
+                        {
+                          id: 'worker_only',
+                          title: 'Solo Bot Worker',
+                          desc: 'Pausa flujos AIPosts',
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setConsentDraftModes((prev) => ({
+                            ...prev,
+                            [ch]: opt.id,
+                          }))
+                        }
+                        className={`text-left p-2 rounded-xl border transition cursor-pointer ${
+                          mode === opt.id
+                            ? 'bg-secondary border-primary text-foreground'
+                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{opt.title}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChannelConsentModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                onClick={async () => {
+                  try {
+                    for (const ch of activeFlow.channels) {
+                      const mode = consentDraftModes[ch] ?? 'both';
+                      await saveChannelPolicy.mutateAsync({
+                        channel: ch,
+                        executionMode: mode,
+                        grantedByUser: true,
+                      });
+                    }
+                    if (activeFlow.status !== 'active') {
+                      const res = await toggleFlow.mutateAsync(activeFlow.id);
+                      setDraftFlow(res);
+                    }
+                    setChannelConsentModalOpen(false);
+                    toast.success('Permisos de canal guardados y Bot AIPosts activado.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Error guardando permisos de canal');
+                  }
+                }}
+              >
+                Confirmar permisos y Activar Bot
               </Button>
             </div>
           </div>

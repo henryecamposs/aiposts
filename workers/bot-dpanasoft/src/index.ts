@@ -2,6 +2,14 @@
 // Cloudflare Worker principal para Kalixto (botDpanaSoft): WhatsApp Cloud API + D1 + Puente Bidireccional Supabase CRM
 
 import { generateChannelAiReply, upsertWorkspaceAiSettings, type AiProviderMode } from './ai-provider-bridge';
+import {
+  evaluateAndRunAutomationFlows,
+  getChannelBotPolicy,
+  listChannelBotPolicies,
+  upsertChannelBotPolicy,
+  type ChannelBotExecutionMode,
+  type SocialChannelType,
+} from './flow-executor';
 import { processInboundWhatsAppMessage } from './bot-engine';
 import { publishPhotoToInstagram } from './instagram-publish';
 import {
@@ -775,6 +783,53 @@ export default {
       }
     }
 
+    // 5g. CRM AIPosts -> Políticas de ejecución de Bots por Canal (worker_only | aiposts_only | both)
+    if (request.method === 'GET' && url.pathname === '/api/crm/channel-bot-policies') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+      const workspaceId = String(url.searchParams.get('workspace_id') || sbCfg.workspaceId).trim();
+      const policies = await listChannelBotPolicies({ ...sbCfg, workspaceId });
+      return jsonResponse({ ok: true, policies });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/crm/channel-bot-policies') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+      const body = (await request.json().catch(() => ({}))) as {
+        workspace_id?: string;
+        channel?: SocialChannelType;
+        execution_mode?: ChannelBotExecutionMode;
+        granted_by_user?: boolean;
+      };
+      const workspaceId = String(body.workspace_id || sbCfg.workspaceId).trim();
+      const channel = body.channel;
+      const mode = body.execution_mode;
+      if (
+        !channel ||
+        !['whatsapp', 'instagram', 'facebook', 'web_widget'].includes(channel) ||
+        !mode ||
+        !['worker_only', 'aiposts_only', 'both'].includes(mode)
+      ) {
+        return jsonResponse({ error: 'Parámetros inválidos (channel / execution_mode)' }, 400);
+      }
+      try {
+        const policy = await upsertChannelBotPolicy(
+          { ...sbCfg, workspaceId },
+          channel,
+          mode,
+          body.granted_by_user !== false
+        );
+        return jsonResponse({ ok: true, policy });
+      } catch (err) {
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : 'Error guardando política de canal' },
+          400
+        );
+      }
+    }
+
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
     if (request.method === 'POST' && url.pathname === '/api/crm/backfill-d1') {
       const pin = request.headers.get('x-admin-pin') ?? '';
@@ -1011,20 +1066,58 @@ async function handleSocialMessagingWebhook(
           sentAtIso,
         });
 
-        // Respuesta automática con IA del canal si "Asistente activo" (!botPaused) está encendido
+        // Respuesta automática: evaluar primero AutomationFlows de AIPosts si el canal lo permite
         if (!sbState.botPaused) {
-          const aiReply = await generateChannelAiReply({
-            sbCfg,
-            channel,
-            conversationId: sbState.conversationId,
-            incomingText: text,
-            fallbackAiposUrl: env.AIPOS_API_URL,
-            fallbackGeminiKey: env.GEMINI_API_KEY,
-          });
-          if (aiReply) {
-            const pageId = env.META_PAGE_ID || '1435390822995576';
-            const sysToken = env.META_IG_PUBLISH_TOKEN || '';
-            if (sysToken) {
+          const policy = await getChannelBotPolicy(sbCfg, channel);
+          let handledByFlow = false;
+          const pageId = env.META_PAGE_ID || '1435390822995576';
+          const sysToken = env.META_IG_PUBLISH_TOKEN || '';
+
+          if (policy.aipostsEnabled) {
+            const flowRes = await evaluateAndRunAutomationFlows({
+              sbCfg,
+              channel,
+              conversationId: sbState.conversationId,
+              contactName: senderId,
+              incomingText: text,
+              eventKind: 'dm',
+              fallbackAiposUrl: env.AIPOS_API_URL,
+              fallbackGeminiKey: env.GEMINI_API_KEY,
+            });
+            if (flowRes.matched && flowRes.replies.length > 0 && sysToken) {
+              const pageToken = await fetchPageAccessToken(pageId, sysToken);
+              for (const replyText of flowRes.replies) {
+                const sent = await sendMetaSocialMessage({
+                  pageId,
+                  pageAccessToken: pageToken,
+                  recipientId: senderId,
+                  text: replyText,
+                }).catch(() => null);
+                if (sent) {
+                  handledByFlow = true;
+                  await syncMessageRowToSupabase(sbCfg, {
+                    conversationId: sbState.conversationId,
+                    senderType: 'bot',
+                    text: replyText,
+                    msgType: 'text',
+                    sourceType: 'dm',
+                    externalMessageId: sent.messageId ? `meta:${channel}:${sent.messageId}` : undefined,
+                  });
+                }
+              }
+            }
+          }
+
+          if (!handledByFlow && (policy.workerEnabled || policy.executionMode === 'aiposts_only')) {
+            const aiReply = await generateChannelAiReply({
+              sbCfg,
+              channel,
+              conversationId: sbState.conversationId,
+              incomingText: text,
+              fallbackAiposUrl: env.AIPOS_API_URL,
+              fallbackGeminiKey: env.GEMINI_API_KEY,
+            });
+            if (aiReply && sysToken) {
               const pageToken = await fetchPageAccessToken(pageId, sysToken);
               const sent = await sendMetaSocialMessage({
                 pageId,
@@ -1098,18 +1191,73 @@ async function handleSocialMessagingWebhook(
         });
 
         if (!sbState.botPaused) {
-          const aiReply = await generateChannelAiReply({
-            sbCfg,
-            channel: 'instagram',
-            conversationId: sbState.conversationId,
-            incomingText: body,
-            fallbackAiposUrl: env.AIPOS_API_URL,
-            fallbackGeminiKey: env.GEMINI_API_KEY,
-          });
-          if (aiReply) {
-            const pageId = env.META_PAGE_ID || '1435390822995576';
-            const sysToken = env.META_IG_PUBLISH_TOKEN || '';
-            if (sysToken) {
+          const policy = await getChannelBotPolicy(sbCfg, 'instagram');
+          let handledByFlow = false;
+          const pageId = env.META_PAGE_ID || '1435390822995576';
+          const sysToken = env.META_IG_PUBLISH_TOKEN || '';
+
+          if (policy.aipostsEnabled && sysToken) {
+            const flowRes = await evaluateAndRunAutomationFlows({
+              sbCfg,
+              channel: 'instagram',
+              conversationId: sbState.conversationId,
+              contactName: displayName,
+              incomingText: body,
+              eventKind: 'post_comment',
+              externalPostId: mediaId || undefined,
+              fallbackAiposUrl: env.AIPOS_API_URL,
+              fallbackGeminiKey: env.GEMINI_API_KEY,
+            });
+            if (flowRes.matched && (flowRes.replies.length > 0 || flowRes.autoPublicCommentReply)) {
+              const pageToken = await fetchPageAccessToken(pageId, sysToken);
+              if (flowRes.autoPublicCommentReply) {
+                await fetch(
+                  `https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/replies`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      message: flowRes.autoPublicCommentReply,
+                      access_token: sysToken,
+                    }),
+                  }
+                ).catch(() => null);
+              }
+              for (const replyText of flowRes.replies) {
+                const sent = await sendInstagramCommentReply({
+                  commentId,
+                  pageId,
+                  pageAccessToken: pageToken,
+                  sysToken,
+                  text: replyText,
+                  allowPublicFallback: true,
+                }).catch(() => null);
+                if (sent) {
+                  handledByFlow = true;
+                  await syncMessageRowToSupabase(sbCfg, {
+                    conversationId: sbState.conversationId,
+                    senderType: 'bot',
+                    text: replyText,
+                    msgType: 'text',
+                    sourceType: 'post_comment',
+                    sourceExternalPostId: mediaId || undefined,
+                    sourceExternalCommentId: commentId,
+                  });
+                }
+              }
+            }
+          }
+
+          if (!handledByFlow && (policy.workerEnabled || policy.executionMode === 'aiposts_only')) {
+            const aiReply = await generateChannelAiReply({
+              sbCfg,
+              channel: 'instagram',
+              conversationId: sbState.conversationId,
+              incomingText: body,
+              fallbackAiposUrl: env.AIPOS_API_URL,
+              fallbackGeminiKey: env.GEMINI_API_KEY,
+            });
+            if (aiReply && sysToken) {
               const pageToken = await fetchPageAccessToken(pageId, sysToken);
               const sent = await sendInstagramCommentReply({
                 commentId,

@@ -3,6 +3,7 @@
 
 import { tryHandleAdminCommand } from './admin-reports';
 import { generateChannelAiReply } from './ai-provider-bridge';
+import { evaluateAndRunAutomationFlows, getChannelBotPolicy } from './flow-executor';
 import { generateGroundedReply, type CatalogItemRow, type HistoryMsg } from './gemini';
 import { generateKalixtoAiposReply } from './kalixto';
 import {
@@ -123,6 +124,66 @@ export async function processInboundWhatsAppMessage(
       msg.text
     );
     if (handledAdmin) return;
+  }
+
+  // 5b. Política de ejecución del canal WhatsApp (worker_only | aiposts_only | both) + Flujos AIPosts
+  const waPolicy = await getChannelBotPolicy(sbCfg, 'whatsapp');
+  const logAipostsReply = async (replyBody: string) => {
+    await logOutbound(db, conv.id, 'text', replyBody);
+    if (sbState) {
+      await syncMessageRowToSupabase(sbCfg, {
+        conversationId: sbState.conversationId,
+        senderType: 'bot',
+        text: replyBody,
+        msgType: 'text',
+      });
+      await syncContactAndConversation(sbCfg, {
+        waId: msg.fromWaId,
+        name: msg.contactName,
+        phone: `+${msg.fromWaId}`,
+        lastPreview: replyBody,
+        incrementUnread: false,
+      });
+    }
+  };
+
+  if (waPolicy.aipostsEnabled && !msg.interactiveId) {
+    const flowRes = await evaluateAndRunAutomationFlows({
+      sbCfg,
+      channel: 'whatsapp',
+      conversationId: sbState?.conversationId ?? conv.id,
+      contactName: msg.contactName ?? 'cliente',
+      incomingText: msg.text,
+      eventKind: 'dm',
+      fallbackAiposUrl: env.AIPOS_API_URL,
+      fallbackGeminiKey: env.GEMINI_API_KEY,
+    });
+    if (flowRes.matched && flowRes.replies.length > 0) {
+      for (const replyText of flowRes.replies) {
+        await sendWhatsAppText(phoneId, token, msg.fromWaId, replyText);
+        await logAipostsReply(replyText);
+      }
+      return;
+    }
+  }
+
+  // Si el usuario cedió WhatsApp exclusivamente a AIPosts (desactivó el bot worker), no ejecutar el menú Kalixto
+  if (waPolicy.executionMode === 'aiposts_only') {
+    if (sbState) {
+      const aiFallback = await generateChannelAiReply({
+        sbCfg,
+        channel: 'whatsapp',
+        conversationId: sbState.conversationId,
+        incomingText: msg.text,
+        fallbackAiposUrl: env.AIPOS_API_URL,
+        fallbackGeminiKey: env.GEMINI_API_KEY,
+      });
+      if (aiFallback) {
+        await sendWhatsAppText(phoneId, token, msg.fromWaId, aiFallback);
+        await logAipostsReply(aiFallback);
+      }
+    }
+    return;
   }
 
   // 6. Catálogo desde D1
