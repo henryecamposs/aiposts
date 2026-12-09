@@ -16,6 +16,7 @@ export interface AppClientState {
   activeWorkspaceId: string;
   sidebarCollapsed: boolean;
   mobileDrawerOpen: boolean;
+  pendingPublicationId: string | null;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -32,6 +33,7 @@ export interface AppClientState {
   setActiveWorkspaceId: (workspaceId: string) => void;
   toggleSidebar: () => void;
   setMobileDrawerOpen: (open: boolean) => void;
+  setPendingPublicationId: (postId: string | null) => void;
 }
 
 const THEME_STORAGE_KEY = 'aiposts_theme_v1';
@@ -47,6 +49,7 @@ export const useAppStore = create<AppClientState>((set, get) => ({
   activeWorkspaceId: '',
   sidebarCollapsed: false,
   mobileDrawerOpen: false,
+  pendingPublicationId: null,
 
   setTheme: (theme) => {
     getPlatformStorage().setItem(THEME_STORAGE_KEY, theme);
@@ -136,4 +139,5 @@ export const useAppStore = create<AppClientState>((set, get) => ({
 
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   setMobileDrawerOpen: (mobileDrawerOpen) => set({ mobileDrawerOpen }),
+  setPendingPublicationId: (pendingPublicationId) => set({ pendingPublicationId }),
 }));

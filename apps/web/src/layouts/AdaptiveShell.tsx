@@ -23,6 +23,7 @@ import {
   Monitor,
   Smartphone,
   ShieldCheck,
+  LayoutGrid,
 } from 'lucide-react';
 import { useAppStore } from '@aiposts/core';
 import { AIPostsLogo } from '@/components/ui/AIPostsLogo';
@@ -37,6 +38,7 @@ export type AppSectionId =
   | 'flows'
   | 'store'
   | 'inbox'
+  | 'publications'
   | 'posts_studio'
   | 'create'
   | 'videos'
@@ -54,6 +56,7 @@ export const DESKTOP_NAV_ITEMS: Array<{
     { id: 'flows', label: 'Bots', Icon: GitBranch },
     { id: 'store', label: 'Tienda', Icon: ShoppingBag },
     { id: 'inbox', label: 'Mensajes', Icon: MessageSquare },
+    { id: 'publications', label: 'Publicaciones', Icon: LayoutGrid },
     { id: 'posts_studio', label: 'Posts Studio', Icon: Sparkles },
     { id: 'contacts', label: 'Clientes', Icon: Users },
     { id: 'channels', label: 'Redes', Icon: Share2 },
@@ -78,6 +81,7 @@ const MOBILE_DRAWER_ITEMS: Array<{
   hint: string;
   Icon: React.FC<{ className?: string }>;
 }> = [
+    { id: 'publications', label: 'Publicaciones FB & IG', hint: 'Métricas, ranking y comentarios en modal', Icon: LayoutGrid },
     { id: 'posts_studio', label: 'Posts Studio', hint: 'Posts IA, Videos Reels y Colas', Icon: Sparkles },
     { id: 'channels', label: 'Redes y Widget Web', hint: 'Instagram, WhatsApp y botón web', Icon: Share2 },
     { id: 'settings', label: 'Ajustes y Suscripción', hint: 'Tu negocio, equipo y plan', Icon: Settings },
@@ -94,6 +98,10 @@ const SECTION_TITLES: Record<AppSectionId, { title: string; subtitle: string }> 
     subtitle: 'Gestiona tus productos, sucursales, métodos de pago y ventas',
   },
   inbox: { title: 'Mensajes y Agentes', subtitle: 'Todos tus chats omnicanal y derivaciones a agentes humanos' },
+  publications: {
+    title: 'Publicaciones Facebook & Instagram',
+    subtitle: 'Analíticas por red, ranking por interacción y gestión unificada de comentarios y DM',
+  },
   posts_studio: {
     title: 'Posts Studio (Creación & Programación)',
     subtitle: 'Crea publicaciones con IA, videos cortos verticales y gestiona tus colas de publicación',

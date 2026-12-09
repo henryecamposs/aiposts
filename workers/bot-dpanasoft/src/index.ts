@@ -1,6 +1,7 @@
 // Fecha y hora: 2026-12-08 14:32:00-04:00
 // Cloudflare Worker principal para Kalixto (botDpanaSoft): WhatsApp Cloud API + D1 + Puente Bidireccional Supabase CRM
 
+import { generateChannelAiReply, upsertWorkspaceAiSettings, type AiProviderMode } from './ai-provider-bridge';
 import { processInboundWhatsAppMessage } from './bot-engine';
 import { publishPhotoToInstagram } from './instagram-publish';
 import {
@@ -11,7 +12,9 @@ import {
   syncPageMessageRequests,
   syncPageSocialInbox,
 } from './meta-social-messaging';
+import { replyToSocialPostComment, syncWorkspaceSocialPosts } from './social-posts-sync';
 import {
+  mergeDuplicateInstagramConversations,
   resolveAuthorizedConversation,
   resolveWorkspaceChannelForPublish,
   syncContactAndConversation,
@@ -20,7 +23,7 @@ import {
   verifySupabaseUserJwt,
   type SupabaseBridgeConfig,
 } from './supabase-sync';
-import { sendWhatsAppText, verifyMetaSignature } from './whatsapp-api';
+import { sendWhatsAppMedia, sendWhatsAppText, verifyMetaSignature } from './whatsapp-api';
 
 export interface Env {
   DB: D1Database;
@@ -165,18 +168,39 @@ export default {
       const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
       if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
 
-      let body: { conversationId?: string; text?: string; senderType?: 'agent' | 'bot' };
+      let body: {
+        conversationId?: string;
+        text?: string;
+        senderType?: 'agent' | 'bot';
+        msgType?: 'text' | 'image' | 'audio' | 'document' | 'link';
+        mediaUrl?: string;
+        attachmentName?: string;
+        attachmentMime?: string;
+        replyMode?: 'dm' | 'comment';
+        targetCommentId?: string;
+        mentionUsername?: string;
+      };
       try {
-        body = (await request.json()) as { conversationId?: string; text?: string; senderType?: 'agent' | 'bot' };
+        body = (await request.json()) as typeof body;
       } catch {
         return jsonResponse({ error: 'JSON inválido' }, 400);
       }
 
       const conversationId = String(body.conversationId ?? '').trim();
-      const text = String(body.text ?? '').trim();
+      const rawText = String(body.text ?? '').trim();
+      const mediaUrl = body.mediaUrl ? String(body.mediaUrl).trim() : undefined;
+      const msgType = body.msgType ?? 'text';
+      const attachmentName = body.attachmentName ? String(body.attachmentName).trim() : undefined;
+      const attachmentMime = body.attachmentMime ? String(body.attachmentMime).trim() : undefined;
+      const replyMode = body.replyMode;
+      const targetCommentId = body.targetCommentId ? String(body.targetCommentId).trim() : undefined;
+      const mentionUsername = body.mentionUsername
+        ? String(body.mentionUsername).replace(/^@/, '').trim()
+        : undefined;
       const senderType = body.senderType === 'bot' ? 'bot' : 'agent';
-      if (!conversationId || !text) {
-        return jsonResponse({ error: 'conversationId y text son requeridos' }, 400);
+      const text = rawText || attachmentName || (mediaUrl ? 'Archivo adjunto' : '');
+      if (!conversationId || (!text && !mediaUrl)) {
+        return jsonResponse({ error: 'conversationId y text o mediaUrl son requeridos' }, 400);
       }
 
       const convInfo = await resolveAuthorizedConversation(sbCfg, authUser.userId, conversationId);
@@ -184,13 +208,21 @@ export default {
 
       const phoneId = env.WHATSAPP_PHONE_NUMBER_ID ?? '';
       const waToken = env.WHATSAPP_ACCESS_TOKEN ?? '';
+      const finalText =
+        replyMode === 'comment' && mentionUsername && !text.startsWith(`@${mentionUsername}`)
+          ? `@${mentionUsername} ${text}`
+          : text;
 
-      // Enviar realmente según el canal (WhatsApp Cloud API, Facebook Messenger o Instagram Direct)
+      // Enviar realmente según el canal (WhatsApp Cloud API, Facebook Messenger o Instagram Direct/Comment)
       if (convInfo.channel === 'whatsapp') {
         if (!phoneId || !waToken) {
           return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
         }
-        await sendWhatsAppText(phoneId, waToken, convInfo.waId, text);
+        if (mediaUrl && (msgType === 'image' || msgType === 'audio' || msgType === 'document')) {
+          await sendWhatsAppMedia(phoneId, waToken, convInfo.waId, msgType, mediaUrl, rawText || attachmentName);
+        } else {
+          await sendWhatsAppText(phoneId, waToken, convInfo.waId, finalText);
+        }
       } else if (convInfo.channel === 'facebook' || convInfo.channel === 'instagram') {
         const fbChannel = await resolveWorkspaceChannelForPublish(
           sbCfg,
@@ -204,21 +236,42 @@ export default {
           return jsonResponse({ error: 'Canal de Meta (Facebook/Instagram) no configurado.' }, 400);
         }
         const pageToken = await fetchPageAccessToken(pageId, sysToken);
-        if (convInfo.channel === 'instagram' && convInfo.waId.startsWith('ig_comment:')) {
-          const commentId = convInfo.waId.slice('ig_comment:'.length);
+
+        if (convInfo.channel === 'instagram' && replyMode === 'comment' && targetCommentId) {
+          // Responder explícitamente en la publicación mencionando @usuario
+          const commentToken = sysToken || pageToken;
+          const pubRes = await fetch(
+            `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: finalText }),
+            }
+          );
+          if (!pubRes.ok) {
+            const errTxt = await pubRes.text();
+            throw new Error(`Error publicando respuesta en Instagram (${pubRes.status}): ${errTxt}`);
+          }
+        } else if (
+          convInfo.channel === 'instagram' &&
+          (convInfo.waId.startsWith('ig_comment:') || targetCommentId)
+        ) {
+          const cid = targetCommentId || convInfo.waId.slice('ig_comment:'.length);
           await sendInstagramCommentReply({
-            commentId,
+            commentId: cid,
             pageId,
             pageAccessToken: pageToken,
             sysToken,
-            text,
+            text: finalText,
           });
         } else {
           await sendMetaSocialMessage({
             pageId,
             pageAccessToken: pageToken,
             recipientId: convInfo.waId,
-            text,
+            text: finalText,
+            msgType,
+            mediaUrl,
           });
         }
       }
@@ -230,8 +283,14 @@ export default {
         {
           conversationId: convInfo.conversationId,
           senderType,
-          text,
-          msgType: 'text',
+          text: finalText,
+          msgType,
+          mediaUrl,
+          attachmentName,
+          attachmentMime,
+          sourceType: replyMode === 'comment' ? 'post_comment' : 'dm',
+          sourceExternalCommentId: targetCommentId,
+          replyTarget: replyMode,
           sentAtIso: nowIso,
         }
       );
@@ -241,7 +300,7 @@ export default {
           method: 'PATCH',
           headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            last_message_preview: text.slice(0, 180),
+            last_message_preview: finalText.slice(0, 180),
             last_message_at: nowIso,
             unread_count: 0,
             ...(senderType === 'agent' ? { bot_paused: true, last_human_reply_at: nowIso } : {}),
@@ -443,12 +502,25 @@ export default {
 
       const pageToken = await fetchPageAccessToken(pageId, sysToken);
       const scopedCfg = { ...sbCfg, workspaceId };
+      await mergeDuplicateInstagramConversations(scopedCfg);
+      const syncedPosts = await syncWorkspaceSocialPosts({
+        sbCfg: scopedCfg,
+        pageId,
+        igUserId,
+        pageAccessToken: pageToken,
+        sysToken,
+      });
       const [messenger, messengerReq, instagram, instagramReq, igComments] = await Promise.all([
         syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
         syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
         syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
         syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
-        syncInstagramComments({ igUserId, accessToken: sysToken, sbCfg: scopedCfg }),
+        syncInstagramComments({
+          igUserId,
+          accessToken: sysToken,
+          sbCfg: scopedCfg,
+          postIdByExternal: syncedPosts.postIdByExternal,
+        }),
       ]);
 
       return jsonResponse({
@@ -463,7 +535,149 @@ export default {
           syncedMessages: instagram.syncedMessages + instagramReq.syncedMessages + igComments.syncedMessages,
           comments: igComments,
         },
+        posts: { instagram: syncedPosts.instagram, facebook: syncedPosts.facebook },
       });
+    }
+
+    // 5d. CRM AIPosts -> Sincronizar publicaciones Facebook e Instagram (métricas + comentarios)
+    if (request.method === 'POST' && url.pathname === '/api/crm/sync-social-posts') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      const body = (await request.json().catch(() => ({}))) as { workspaceId?: string };
+      const workspaceId = String(body.workspaceId || sbCfg.workspaceId).trim();
+
+      const [fbCh, igCh] = await Promise.all([
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'facebook'),
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'instagram'),
+      ]);
+      if (!fbCh.authorized) return jsonResponse({ error: 'Sin permisos sobre este workspace.' }, 403);
+
+      const pageId = fbCh.externalId || env.META_PAGE_ID || '1435390822995576';
+      const igUserId = igCh.externalId || env.META_IG_USER_ID || '17841420037558835';
+      const sysToken = fbCh.accessToken || igCh.accessToken || env.META_IG_PUBLISH_TOKEN || '';
+      if (!pageId || !sysToken) {
+        return jsonResponse({ ok: true, instagram: 0, facebook: 0 });
+      }
+      const pageToken = await fetchPageAccessToken(pageId, sysToken);
+      const result = await syncWorkspaceSocialPosts({
+        sbCfg: { ...sbCfg, workspaceId },
+        pageId,
+        igUserId,
+        pageAccessToken: pageToken,
+        sysToken,
+      });
+      return jsonResponse({ ok: true, instagram: result.instagram, facebook: result.facebook });
+    }
+
+    // 5e. CRM AIPosts -> Responder directamente en comentario de publicación (con @mención) o al DM desde el Modal
+    if (request.method === 'POST' && url.pathname === '/api/crm/reply-post-comment') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      const body = (await request.json().catch(() => ({}))) as {
+        workspaceId?: string;
+        socialPostId?: string;
+        commentId?: string;
+        text?: string;
+        target?: 'comment' | 'dm';
+        mentionUsername?: string;
+      };
+      const workspaceId = String(body.workspaceId || sbCfg.workspaceId).trim();
+      const socialPostId = String(body.socialPostId ?? '').trim();
+      const commentId = String(body.commentId ?? '').trim();
+      const text = String(body.text ?? '').trim();
+      const target = body.target === 'dm' ? 'dm' : 'comment';
+      if (!socialPostId || !commentId || !text) {
+        return jsonResponse({ error: 'socialPostId, commentId y text son requeridos' }, 400);
+      }
+
+      const [fbCh, igCh] = await Promise.all([
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'facebook'),
+        resolveWorkspaceChannelForPublish(sbCfg, authUser.userId, workspaceId, 'instagram'),
+      ]);
+      if (!fbCh.authorized) return jsonResponse({ error: 'Sin permisos sobre este workspace.' }, 403);
+
+      // Consultar plataforma y autor desde social_posts / social_post_comments
+      let platform: 'instagram' | 'facebook' = 'instagram';
+      let authorExternalId: string | undefined;
+      if (sbCfg.supabaseUrl && sbCfg.supabaseSecretKey) {
+        const base = sbCfg.supabaseUrl.replace(/\/$/, '');
+        const pRes = await fetch(
+          `${base}/rest/v1/social_posts?id=eq.${encodeURIComponent(socialPostId)}&select=platform`,
+          { headers: { apikey: sbCfg.supabaseSecretKey } }
+        );
+        const pRows = (await pRes.json().catch(() => [])) as Array<{ platform?: string }>;
+        if (pRows[0]?.platform === 'facebook') platform = 'facebook';
+
+        const cRes = await fetch(
+          `${base}/rest/v1/social_post_comments?external_comment_id=eq.${encodeURIComponent(commentId)}&select=author_external_id`,
+          { headers: { apikey: sbCfg.supabaseSecretKey } }
+        );
+        const cRows = (await cRes.json().catch(() => [])) as Array<{ author_external_id?: string }>;
+        if (cRows[0]?.author_external_id) authorExternalId = cRows[0].author_external_id;
+      }
+
+      const pageId = fbCh.externalId || env.META_PAGE_ID || '1435390822995576';
+      const sysToken = fbCh.accessToken || igCh.accessToken || env.META_IG_PUBLISH_TOKEN || '';
+      const pageToken = await fetchPageAccessToken(pageId, sysToken);
+
+      try {
+        const out = await replyToSocialPostComment({
+          sbCfg: { ...sbCfg, workspaceId },
+          socialPostId,
+          commentId,
+          platform,
+          pageId,
+          pageAccessToken: pageToken,
+          sysToken,
+          target,
+          text,
+          mentionUsername: body.mentionUsername,
+          authorExternalId,
+        });
+        return jsonResponse({ ok: true, ...out });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : 'Error respondiendo comentario' }, 502);
+      }
+    }
+
+    // 5f. CRM AIPosts -> Configuración IA Dual + System Prompts por Canal
+    if (request.method === 'POST' && url.pathname === '/api/crm/ai-settings') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+
+      const body = (await request.json().catch(() => ({}))) as {
+        workspaceId?: string;
+        providerMode?: AiProviderMode;
+        autoReplyEnabled?: boolean;
+        modelName?: string;
+        apiKey?: string;
+        clearApiKey?: boolean;
+        businessTemplate?: string;
+        genericSystemPrompt?: string;
+        channelPrompts?: Record<string, string>;
+      };
+      const workspaceId = String(body.workspaceId || sbCfg.workspaceId).trim();
+      try {
+        const config = await upsertWorkspaceAiSettings(sbCfg, authUser.userId, {
+          workspaceId,
+          providerMode: body.providerMode ?? 'aipos_api',
+          autoReplyEnabled: body.autoReplyEnabled ?? true,
+          modelName: body.modelName ?? 'aipos-text',
+          apiKey: body.apiKey,
+          clearApiKey: body.clearApiKey,
+          businessTemplate: body.businessTemplate ?? 'generic',
+          genericSystemPrompt: body.genericSystemPrompt ?? '',
+          channelPrompts: body.channelPrompts ?? {},
+        });
+        return jsonResponse({ ok: true, config });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : 'Error guardando IA' }, 400);
+      }
     }
 
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
@@ -697,35 +911,77 @@ async function handleSocialMessagingWebhook(
           senderType: 'contact',
           text,
           msgType: 'text',
+          sourceType: 'dm',
           externalMessageId: mid ? `meta:${channel}:${mid}` : undefined,
           sentAtIso,
         });
+
+        // Respuesta automática con IA del canal si "Asistente activo" (!botPaused) está encendido
+        if (!sbState.botPaused) {
+          const aiReply = await generateChannelAiReply({
+            sbCfg,
+            channel,
+            conversationId: sbState.conversationId,
+            incomingText: text,
+            fallbackAiposUrl: env.AIPOS_API_URL,
+            fallbackGeminiKey: env.GEMINI_API_KEY,
+          });
+          if (aiReply) {
+            const pageId = env.META_PAGE_ID || '1435390822995576';
+            const sysToken = env.META_IG_PUBLISH_TOKEN || '';
+            if (sysToken) {
+              const pageToken = await fetchPageAccessToken(pageId, sysToken);
+              const sent = await sendMetaSocialMessage({
+                pageId,
+                pageAccessToken: pageToken,
+                recipientId: senderId,
+                text: aiReply,
+              }).catch(() => null);
+              if (sent) {
+                await syncMessageRowToSupabase(sbCfg, {
+                  conversationId: sbState.conversationId,
+                  senderType: 'bot',
+                  text: aiReply,
+                  msgType: 'text',
+                  sourceType: 'dm',
+                  externalMessageId: sent.messageId ? `meta:${channel}:${sent.messageId}` : undefined,
+                });
+              }
+            }
+          }
+        }
       }
     }
 
-    // Soportar comentarios en tiempo real vía entry[].changes[] (ej. Instagram comments)
+    // Soportar comentarios en tiempo real vía entry[].changes[] (ej. Instagram comments consolidados por usuario)
     for (const ch of entry.changes ?? []) {
       if (ch.field !== 'comments' || channel !== 'instagram') continue;
       const val = ch.value as unknown as {
         id?: string;
         text?: string;
+        media?: { id?: string };
         from?: { id?: string; username?: string };
       };
       const commentId = String(val?.id ?? '').trim();
       const body = String(val?.text ?? '').trim();
       const username = String(val?.from?.username ?? '').trim();
+      const mediaId = String(val?.media?.id ?? '').trim();
       if (!commentId || !body || username.toLowerCase() === 'dpanasoftve') continue;
 
       const sentAtIso = new Date().toISOString();
       const displayName = username ? `@${username}` : `Instagram ${commentId.slice(-6)}`;
-      const text = `💬 Comentario en post: ${body}`;
+      const consolidatedWaId = val?.from?.id
+        ? String(val.from.id)
+        : username
+          ? `handle:@${username.toLowerCase()}`
+          : `ig_comment:${commentId}`;
 
       const sbState = await syncContactAndConversation(sbCfg, {
         channel: 'instagram',
-        waId: `ig_comment:${commentId}`,
+        waId: consolidatedWaId,
         name: displayName,
         phone: displayName,
-        lastPreview: text,
+        lastPreview: `💬 ${body}`,
         lastMessageAtIso: sentAtIso,
         incrementUnread: true,
         tagToAdd: 'Instagram',
@@ -735,11 +991,52 @@ async function handleSocialMessagingWebhook(
         await syncMessageRowToSupabase(sbCfg, {
           conversationId: sbState.conversationId,
           senderType: 'contact',
-          text,
+          text: body,
           msgType: 'text',
+          sourceType: 'post_comment',
+          sourceExternalPostId: mediaId || undefined,
+          sourceExternalCommentId: commentId,
           externalMessageId: `meta:ig_comment:${commentId}`,
           sentAtIso,
         });
+
+        if (!sbState.botPaused) {
+          const aiReply = await generateChannelAiReply({
+            sbCfg,
+            channel: 'instagram',
+            conversationId: sbState.conversationId,
+            incomingText: body,
+            fallbackAiposUrl: env.AIPOS_API_URL,
+            fallbackGeminiKey: env.GEMINI_API_KEY,
+          });
+          if (aiReply) {
+            const pageId = env.META_PAGE_ID || '1435390822995576';
+            const sysToken = env.META_IG_PUBLISH_TOKEN || '';
+            if (sysToken) {
+              const pageToken = await fetchPageAccessToken(pageId, sysToken);
+              const sent = await sendInstagramCommentReply({
+                commentId,
+                pageId,
+                pageAccessToken: pageToken,
+                sysToken,
+                text: aiReply,
+              }).catch(() => null);
+              if (sent) {
+                await syncMessageRowToSupabase(sbCfg, {
+                  conversationId: sbState.conversationId,
+                  senderType: 'bot',
+                  text: aiReply,
+                  msgType: 'text',
+                  sourceType: sent.mode === 'private_reply' ? 'dm' : 'post_comment',
+                  sourceExternalPostId: mediaId || undefined,
+                  sourceExternalCommentId: commentId,
+                  replyTarget: sent.mode === 'private_reply' ? 'dm' : 'comment',
+                  externalMessageId: sent.externalId ? `meta:instagram:ai:${sent.externalId}` : undefined,
+                });
+              }
+            }
+          }
+        }
       }
     }
   }

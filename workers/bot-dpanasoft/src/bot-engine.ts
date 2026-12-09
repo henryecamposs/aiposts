@@ -2,6 +2,7 @@
 // Motor conversacional de Kalixto (botDpanaSoft) con menú de 4 opciones, modo Kalixto (aipos-api) y D1
 
 import { tryHandleAdminCommand } from './admin-reports';
+import { generateChannelAiReply } from './ai-provider-bridge';
 import { generateGroundedReply, type CatalogItemRow, type HistoryMsg } from './gemini';
 import { generateKalixtoAiposReply } from './kalixto';
 import {
@@ -324,7 +325,7 @@ export async function processInboundWhatsAppMessage(
     }
   }
 
-  // 11. Respuesta general con Gemini AI (primer proveedor)
+  // 11. Respuesta general con IA Dual configurada del Workspace (aipos-api / Gemini / OpenAI + System Prompt WhatsApp) o Gemini fallback
   const historyRes = await db
     .prepare(
       'SELECT direction, body FROM messages WHERE conversation_id = ?1 ORDER BY created_at DESC LIMIT 6'
@@ -333,13 +334,26 @@ export async function processInboundWhatsAppMessage(
     .all<HistoryMsg>();
   const history = (historyRes.results ?? []).reverse();
 
-  const aiReply = await generateGroundedReply(
-    env.GEMINI_API_KEY ?? '',
-    msg.text,
-    catalog,
-    history,
-    env.SALES_WHATSAPP_HUMAN
-  );
+  let aiReply: string | null = null;
+  if (sbState) {
+    aiReply = await generateChannelAiReply({
+      sbCfg,
+      channel: 'whatsapp',
+      conversationId: sbState.conversationId,
+      incomingText: msg.text,
+      fallbackAiposUrl: env.AIPOS_API_URL,
+      fallbackGeminiKey: env.GEMINI_API_KEY,
+    });
+  }
+  if (!aiReply) {
+    aiReply = await generateGroundedReply(
+      env.GEMINI_API_KEY ?? '',
+      msg.text,
+      catalog,
+      history,
+      env.SALES_WHATSAPP_HUMAN
+    );
+  }
 
   if (aiReply) {
     await sendWhatsAppButtons(

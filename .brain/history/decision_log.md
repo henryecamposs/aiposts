@@ -84,6 +84,13 @@
   3. **Webhooks Unificados en `/webhook`:** Soporte simultáneo para eventos de WhatsApp (`botDpanaSoft`), Facebook Page (`DPana Soft`) e Instagram (`@dpanasoftve`, incluyendo `messaging[]` y `changes[field="comments"]`), con soporte de doble secreto HMAC (`META_APP_SECRET` + `META_AIPOSTS_APP_SECRET`).
 - **Motivo:** Convertir AIPosts en una aplicación SaaS real en producción para `dPana Soft, C.A.` minimizando fricción operativa y garantizando aislamiento por `workspace_id`.
 
+## ADR-018 — Módulo Publicaciones FB/IG, Hilos Consolidados por Usuario, Compositor Rico e IA Dual por Canal (`2026-12-08 22:32:00-04:00`)
+- **Decisión:**
+  1. **Separación de Vistas (`Publicaciones` vs `Mensajes`):** El módulo `Publicaciones` presenta el feed unificado de Facebook e Instagram con analíticas por tabs, ordenamiento por métricas reales y Modal con historial completo de comentarios (sin mezclar con hilos DM). En `Mensajes`, cada usuario se consolida en un único hilo por canal combinando DMs y comentarios (marcados con borde izquierdo `accent` y Card con thumbnail en header que enlaza directo al Modal de la publicación).
+  2. **Compositor Multi-Formato:** Subida segura de imágenes, audios y documentos a Storage (`aiposts-media/chat-attachments`) + emoticones + links con despacho real por Cloud API / Graph API.
+  3. **IA Dual Multi-Tenant (`workspace_ai_settings` + `workspace_ai_settings_public`):** Alternancia sin fricción entre `aipos-api`, API Key propia Gemini y API Key propia ChatGPT (OpenAI), con clave aislada en servidor y System Prompts por canal + 8 plantillas por rubro.
+- **Motivo:** Cumplir la especificación `specs/social-posts-inbox-ai.spec.md` aprobada por el usuario y eliminar duplicación visual en Inbox.
+
 
 
 

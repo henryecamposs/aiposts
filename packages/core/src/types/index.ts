@@ -190,11 +190,117 @@ export interface InboxMessage {
   conversationId: string;
   senderType: 'contact' | 'bot' | 'agent';
   text: string;
+  msgType?: InboxMessageType;
   mediaUrl?: string;
+  attachmentName?: string;
+  attachmentMime?: string;
+  sourceType?: 'dm' | 'post_comment';
+  sourcePostId?: string;
+  sourceExternalPostId?: string;
+  sourceExternalCommentId?: string;
+  sourcePostThumbnail?: string;
+  sourcePostTitle?: string;
+  replyTarget?: 'dm' | 'comment';
   quickReplies?: string[];
   cards?: BotInteractiveCard[];
   adaptedChannelPayload?: ChannelAdaptedPayload;
   sentAtLabel: string;
+}
+
+export type AiProviderMode = 'aipos_api' | 'gemini' | 'openai';
+export type AiBusinessTemplateId =
+  | 'generic'
+  | 'sales'
+  | 'support'
+  | 'personal_brand'
+  | 'health'
+  | 'restaurant'
+  | 'real_estate'
+  | 'saas_tech';
+
+export type InboxMessageType = 'text' | 'image' | 'audio' | 'document' | 'link';
+export type InboxReadFilter = 'all' | 'unread' | 'read';
+export type PostSortOrder = 'likes' | 'shares' | 'recent_comments' | 'published_at';
+
+export interface WorkspaceAiConfig {
+  workspaceId: string;
+  providerMode: AiProviderMode;
+  autoReplyEnabled: boolean;
+  modelName: string;
+  hasCustomApiKey: boolean;
+  maskedApiKey?: string;
+  businessTemplate: AiBusinessTemplateId;
+  genericSystemPrompt: string;
+  channelPrompts: Partial<Record<SocialChannelType, string>>;
+  updatedAtIso: string;
+}
+
+export interface UpdateWorkspaceAiConfigInput {
+  workspaceId: string;
+  providerMode: AiProviderMode;
+  autoReplyEnabled: boolean;
+  modelName: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  businessTemplate: AiBusinessTemplateId;
+  genericSystemPrompt: string;
+  channelPrompts: Partial<Record<SocialChannelType, string>>;
+}
+
+export interface SocialPostCommentItem {
+  id: string;
+  socialPostId: string;
+  parentCommentId?: string;
+  externalCommentId: string;
+  authorExternalId?: string;
+  authorUsername: string;
+  isOwnReply: boolean;
+  text: string;
+  commentedAtIso: string;
+  commentedAtLabel: string;
+}
+
+export interface SocialPostItem {
+  id: string;
+  workspaceId: string;
+  platform: 'instagram' | 'facebook';
+  externalPostId: string;
+  permalink?: string;
+  caption: string;
+  mediaType: string;
+  mediaUrl?: string;
+  thumbnailUrl?: string;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  savesCount: number;
+  reachCount: number;
+  publishedAtIso: string;
+  publishedAtLabel: string;
+  lastCommentAtIso?: string;
+  comments: SocialPostCommentItem[];
+}
+
+export interface SendRichMessageInput {
+  conversationId: string;
+  text: string;
+  senderType?: 'agent' | 'bot';
+  msgType?: InboxMessageType;
+  mediaUrl?: string;
+  attachmentName?: string;
+  attachmentMime?: string;
+  replyMode?: 'dm' | 'comment';
+  targetCommentId?: string;
+  mentionUsername?: string;
+}
+
+export interface ReplyPostCommentInput {
+  workspaceId: string;
+  socialPostId: string;
+  commentId: string;
+  text: string;
+  target: 'comment' | 'dm';
+  mentionUsername?: string;
 }
 
 export type ContentFormat = '1:1' | '4:5' | '9:16';

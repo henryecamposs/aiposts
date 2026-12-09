@@ -12,11 +12,14 @@ import {
   type PaymentMethodConfig,
   type PublishQueueItem,
   type QueueBucket,
+  type ReplyPostCommentInput,
+  type SendRichMessageInput,
   type SocialChannelType,
   type StoreBranch,
   type StoreOrder,
   type StoreProduct,
   type UpdateContactCrmPatch,
+  type UpdateWorkspaceAiConfigInput,
   type UpdateWorkspaceInput,
   type WebWidgetConfig,
 } from '@aiposts/core';
@@ -397,6 +400,34 @@ export function useSendMessageMutation() {
   });
 }
 
+export function useSendRichMessageMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SendRichMessageInput) => getDataProvider().sendRichMessage(input),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ['messages', vars.conversationId] });
+      qc.invalidateQueries({ queryKey: ['conversations'] });
+      qc.invalidateQueries({ queryKey: ['social-posts'] });
+    },
+  });
+}
+
+export function useMarkConversationReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) => getDataProvider().markConversationRead(conversationId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
+  });
+}
+
+export function useUploadChatAttachmentMutation() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: ({ file, fileName }: { file: Blob; fileName: string }) =>
+      getDataProvider().uploadChatAttachment(workspaceId, file, fileName),
+  });
+}
+
 export function useToggleBotPauseMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -507,4 +538,57 @@ export function useQueueMutations() {
       onSuccess: invalidate,
     }),
   };
+}
+
+export function useSocialPostsQuery(platform: 'instagram' | 'facebook' | 'all' = 'all') {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['social-posts', workspaceId, platform, dataSource],
+    queryFn: () => getDataProvider().listSocialPosts(workspaceId, platform),
+    enabled: Boolean(workspaceId),
+    refetchInterval: dataSource === 'supabase' ? 30_000 : false,
+  });
+}
+
+export function useSyncSocialPostsMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: () => getDataProvider().syncSocialPosts(workspaceId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['social-posts'] });
+      qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
+  });
+}
+
+export function useReplyPostCommentMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ReplyPostCommentInput) => getDataProvider().replyPostComment(input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['social-posts'] });
+      qc.invalidateQueries({ queryKey: ['conversations'] });
+      qc.invalidateQueries({ queryKey: ['messages'] });
+    },
+  });
+}
+
+export function useWorkspaceAiConfigQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['workspace-ai-config', workspaceId, dataSource],
+    queryFn: () => getDataProvider().getWorkspaceAiConfig(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
+}
+
+export function useSaveWorkspaceAiConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateWorkspaceAiConfigInput) => getDataProvider().saveWorkspaceAiConfig(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['workspace-ai-config'] }),
+  });
 }

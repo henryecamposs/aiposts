@@ -201,3 +201,34 @@ export async function sendWhatsAppDocument(
   });
   return sendRes.ok;
 }
+
+export async function sendWhatsAppMedia(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  kind: 'image' | 'audio' | 'document',
+  mediaUrl: string,
+  captionOrFilename?: string
+): Promise<boolean> {
+  const payload: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    type: kind,
+  };
+  if (kind === 'image') {
+    payload.image = {
+      link: mediaUrl,
+      ...(captionOrFilename?.trim() ? { caption: captionOrFilename.trim().slice(0, 1024) } : {}),
+    };
+  } else if (kind === 'audio') {
+    payload.audio = { link: mediaUrl };
+  } else {
+    payload.document = {
+      link: mediaUrl,
+      ...(captionOrFilename?.trim() ? { filename: captionOrFilename.trim().slice(0, 200) } : {}),
+    };
+  }
+  const res = await callWhatsAppGraph(phoneNumberId, accessToken, payload);
+  return res.ok;
+}

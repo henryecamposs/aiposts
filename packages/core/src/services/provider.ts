@@ -4,6 +4,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   AgentMember,
+  AiBusinessTemplateId,
+  AiProviderMode,
   AppUser,
   AutomationFlow,
   BotVariable,
@@ -14,19 +16,27 @@ import type {
   DataSourceMode,
   InboxConversation,
   InboxMessage,
+  InboxMessageType,
   PaymentMethodConfig,
   PublishQueueItem,
   PurchasedProductRecord,
   QueueBucket,
+  ReplyPostCommentInput,
+  SendRichMessageInput,
   SocialChannelType,
+  SocialPostCommentItem,
+  SocialPostItem,
   StoreBranch,
   StoreOrder,
   StoreProduct,
   StudioDraft,
+  UpdateWorkspaceAiConfigInput,
   WebWidgetConfig,
   Workspace,
+  WorkspaceAiConfig,
   WorkspaceSubscription,
 } from '../types/index.js';
+import { GENERIC_DEFAULT_SYSTEM_PROMPT } from '../data/ai-templates.js';
 import type {
   BaileysQrSession,
   ChannelConnectionProvider,
@@ -152,7 +162,14 @@ export interface IDataProvider {
   listAgents(workspaceId: string): Promise<AgentMember[]>;
   listConversations(workspaceId: string, channel?: SocialChannelType | 'all'): Promise<InboxConversation[]>;
   listMessages(conversationId: string): Promise<InboxMessage[]>;
+  markConversationRead(conversationId: string): Promise<void>;
   sendMessage(conversationId: string, text: string, senderType?: 'agent' | 'bot'): Promise<InboxMessage>;
+  sendRichMessage(input: SendRichMessageInput): Promise<InboxMessage>;
+  uploadChatAttachment(
+    workspaceId: string,
+    file: Blob,
+    fileName: string
+  ): Promise<{ url: string; mime: string; name: string }>;
   toggleBotPause(conversationId: string, paused: boolean): Promise<InboxConversation>;
   assignConversationAgent(
     conversationId: string,
@@ -163,6 +180,19 @@ export interface IDataProvider {
   addContact(contact: Omit<Contact, 'id'>): Promise<Contact>;
   addTagToContact(contactId: string, tag: string): Promise<Contact>;
   updateContactCrm(contactId: string, patch: UpdateContactCrmPatch): Promise<Contact>;
+
+  // Publicaciones FB/IG + Analíticas + Comentarios
+  listSocialPosts(
+    workspaceId: string,
+    platform?: 'instagram' | 'facebook' | 'all'
+  ): Promise<SocialPostItem[]>;
+  syncSocialPosts(workspaceId: string): Promise<{ instagram: number; facebook: number }>;
+  replyPostComment(input: ReplyPostCommentInput): Promise<void>;
+  subscribeToSocialPostsChanges(workspaceId: string, onChange: () => void): () => void;
+
+  // Configuración IA Dual + Prompts por Canal
+  getWorkspaceAiConfig(workspaceId: string): Promise<WorkspaceAiConfig>;
+  saveWorkspaceAiConfig(input: UpdateWorkspaceAiConfigInput): Promise<WorkspaceAiConfig>;
 
   // Studio + Colas
   getStudioDraft(workspaceId: string): Promise<StudioDraft>;
@@ -228,6 +258,8 @@ export class MockDataProvider implements IDataProvider {
   private webWidgets: WebWidgetConfig[] = cloneData(INITIAL_WEB_WIDGETS);
   private contacts: Contact[] = cloneData(INITIAL_CONTACTS);
   private conversations: InboxConversation[] = cloneData(INITIAL_CONVERSATIONS);
+  private socialPosts: SocialPostItem[] = [];
+  private aiConfigs: Record<string, WorkspaceAiConfig> = {};
   private messages: Record<string, InboxMessage[]> = cloneData(INITIAL_MESSAGES);
   private queue: PublishQueueItem[] = cloneData(INITIAL_QUEUE);
   private studioDraft: StudioDraft = cloneData(INITIAL_STUDIO_DRAFT);
@@ -795,28 +827,58 @@ export class MockDataProvider implements IDataProvider {
     return [...(this.messages[conversationId] ?? [])];
   }
 
+  async markConversationRead(conversationId: string): Promise<void> {
+    const conv = this.conversations.find((c) => c.id === conversationId);
+    if (conv && conv.unreadCount > 0) {
+      conv.unreadCount = 0;
+      this.persistToStorage();
+    }
+  }
+
   async sendMessage(
     conversationId: string,
     text: string,
     senderType: 'agent' | 'bot' = 'agent'
   ): Promise<InboxMessage> {
+    return this.sendRichMessage({ conversationId, text, senderType });
+  }
+
+  async sendRichMessage(input: SendRichMessageInput): Promise<InboxMessage> {
     const time = formatCaracasTime();
+    const senderType = input.senderType ?? 'agent';
     const msg: InboxMessage = {
       id: `msg-${Date.now()}`,
-      conversationId,
+      conversationId: input.conversationId,
       senderType,
-      text,
+      text: input.text,
+      msgType: input.msgType ?? 'text',
+      mediaUrl: input.mediaUrl,
+      attachmentName: input.attachmentName,
+      attachmentMime: input.attachmentMime,
+      replyTarget: input.replyMode,
       sentAtLabel: time,
     };
-    this.messages[conversationId] = [...(this.messages[conversationId] ?? []), msg];
-    const conv = this.conversations.find((c) => c.id === conversationId);
+    this.messages[input.conversationId] = [...(this.messages[input.conversationId] ?? []), msg];
+    const conv = this.conversations.find((c) => c.id === input.conversationId);
     if (conv) {
-      conv.lastMessagePreview = text;
+      conv.lastMessagePreview = input.text || input.attachmentName || 'Archivo adjunto';
       conv.lastMessageTime = time;
       conv.unreadCount = 0;
     }
     this.persistToStorage();
     return msg;
+  }
+
+  async uploadChatAttachment(
+    _workspaceId: string,
+    file: Blob,
+    fileName: string
+  ): Promise<{ url: string; mime: string; name: string }> {
+    return {
+      url: `https://aiposts.dpana.com.ve/demo-attachments/${encodeURIComponent(fileName)}`,
+      mime: file.type || 'application/octet-stream',
+      name: fileName,
+    };
   }
 
   async toggleBotPause(conversationId: string, paused: boolean): Promise<InboxConversation> {
@@ -1018,6 +1080,77 @@ export class MockDataProvider implements IDataProvider {
   async deleteQueueItem(id: string): Promise<void> {
     this.queue = this.queue.filter((q) => q.id !== id);
     this.persistToStorage();
+  }
+
+  async listSocialPosts(
+    workspaceId: string,
+    platform: 'instagram' | 'facebook' | 'all' = 'all'
+  ): Promise<SocialPostItem[]> {
+    return this.socialPosts.filter(
+      (p) => p.workspaceId === workspaceId && (platform === 'all' || p.platform === platform)
+    );
+  }
+
+  async syncSocialPosts(): Promise<{ instagram: number; facebook: number }> {
+    return { instagram: 0, facebook: 0 };
+  }
+
+  async replyPostComment(input: ReplyPostCommentInput): Promise<void> {
+    const post = this.socialPosts.find((p) => p.id === input.socialPostId);
+    if (!post) return;
+    post.comments.push({
+      id: `cmt-${Date.now()}`,
+      socialPostId: post.id,
+      externalCommentId: `mock-${Date.now()}`,
+      authorUsername: 'dpanasoftve',
+      isOwnReply: true,
+      text: input.mentionUsername ? `@${input.mentionUsername.replace(/^@/, '')} ${input.text}` : input.text,
+      commentedAtIso: new Date().toISOString(),
+      commentedAtLabel: formatCaracasTime(),
+    });
+    post.commentsCount += 1;
+  }
+
+  subscribeToSocialPostsChanges(): () => void {
+    return () => undefined;
+  }
+
+  async getWorkspaceAiConfig(workspaceId: string): Promise<WorkspaceAiConfig> {
+    return (
+      this.aiConfigs[workspaceId] ?? {
+        workspaceId,
+        providerMode: 'aipos_api',
+        autoReplyEnabled: true,
+        modelName: 'aipos-text',
+        hasCustomApiKey: false,
+        businessTemplate: 'generic',
+        genericSystemPrompt: GENERIC_DEFAULT_SYSTEM_PROMPT,
+        channelPrompts: {},
+        updatedAtIso: new Date().toISOString(),
+      }
+    );
+  }
+
+  async saveWorkspaceAiConfig(input: UpdateWorkspaceAiConfigInput): Promise<WorkspaceAiConfig> {
+    const current = await this.getWorkspaceAiConfig(input.workspaceId);
+    const next: WorkspaceAiConfig = {
+      workspaceId: input.workspaceId,
+      providerMode: input.providerMode,
+      autoReplyEnabled: input.autoReplyEnabled,
+      modelName: input.modelName,
+      hasCustomApiKey: input.clearApiKey ? false : Boolean(input.apiKey?.trim()) || current.hasCustomApiKey,
+      maskedApiKey: input.clearApiKey
+        ? undefined
+        : input.apiKey?.trim()
+          ? `••••${input.apiKey.trim().slice(-4)}`
+          : current.maskedApiKey,
+      businessTemplate: input.businessTemplate,
+      genericSystemPrompt: input.genericSystemPrompt,
+      channelPrompts: input.channelPrompts,
+      updatedAtIso: new Date().toISOString(),
+    };
+    this.aiConfigs[input.workspaceId] = next;
+    return next;
   }
 }
 
@@ -2334,21 +2467,50 @@ export class SupabaseDataProvider implements IDataProvider {
     if (!isValidUuid(conversationId) || !this.client) return [];
     const { data, error } = await this.client
       .from('messages')
-      .select('*')
+      .select('*, source_post:social_posts(id, caption, media_url, thumbnail_url, platform)')
       .eq('conversation_id', conversationId)
       .order('sent_at', { ascending: true });
     if (error) throw new Error(error.message);
 
-    return (data ?? []).map((row) => ({
-      id: String(row.id),
-      conversationId: String(row.conversation_id),
-      senderType:
-        row.sender_type === 'bot' || row.sender_type === 'agent' ? row.sender_type : 'contact',
-      text: String(row.text ?? ''),
-      mediaUrl: row.media_url ? String(row.media_url) : undefined,
-      quickReplies: Array.isArray(row.quick_replies) ? row.quick_replies.map(String) : undefined,
-      sentAtLabel: formatDbTimestamp(row.sent_at ? String(row.sent_at) : null),
-    }));
+    return (data ?? []).map((row) => {
+      const postRow = row.source_post as Record<string, unknown> | null;
+      return {
+        id: String(row.id),
+        conversationId: String(row.conversation_id),
+        senderType:
+          row.sender_type === 'bot' || row.sender_type === 'agent' ? row.sender_type : 'contact',
+        text: String(row.text ?? ''),
+        msgType: (row.msg_type as InboxMessageType) ?? 'text',
+        mediaUrl: row.media_url ? String(row.media_url) : undefined,
+        attachmentName: row.attachment_name ? String(row.attachment_name) : undefined,
+        attachmentMime: row.attachment_mime ? String(row.attachment_mime) : undefined,
+        sourceType: row.source_type === 'post_comment' ? 'post_comment' : 'dm',
+        sourcePostId: row.source_post_id ? String(row.source_post_id) : undefined,
+        sourceExternalPostId: row.source_external_post_id
+          ? String(row.source_external_post_id)
+          : undefined,
+        sourceExternalCommentId: row.source_external_comment_id
+          ? String(row.source_external_comment_id)
+          : undefined,
+        sourcePostThumbnail: postRow
+          ? String(postRow.thumbnail_url || postRow.media_url || '')
+          : undefined,
+        sourcePostTitle: postRow ? String(postRow.caption || '').slice(0, 90) : undefined,
+        replyTarget:
+          row.reply_target === 'comment' || row.reply_target === 'dm' ? row.reply_target : undefined,
+        quickReplies: Array.isArray(row.quick_replies) ? row.quick_replies.map(String) : undefined,
+        sentAtLabel: formatDbTimestamp(row.sent_at ? String(row.sent_at) : null),
+      };
+    });
+  }
+
+  async markConversationRead(conversationId: string): Promise<void> {
+    if (!isValidUuid(conversationId) || !this.client) return;
+    await this.client
+      .from('conversations')
+      .update({ unread_count: 0 })
+      .eq('id', conversationId)
+      .gt('unread_count', 0);
   }
 
   async sendMessage(
@@ -2356,11 +2518,15 @@ export class SupabaseDataProvider implements IDataProvider {
     text: string,
     senderType: 'agent' | 'bot' = 'agent'
   ): Promise<InboxMessage> {
+    return this.sendRichMessage({ conversationId, text, senderType });
+  }
+
+  async sendRichMessage(input: SendRichMessageInput): Promise<InboxMessage> {
     const db = this.requireDb();
     const { data: sessionData } = await db.auth.getSession();
     const token = sessionData.session?.access_token;
+    const senderType = input.senderType ?? 'agent';
 
-    // 1. Enviar por el Worker puente (entrega REAL al WhatsApp del cliente vía Meta Cloud API + guarda en Supabase y D1)
     if (token && this.botWorkerUrl) {
       const resp = await fetch(`${this.botWorkerUrl}/api/crm/send-message`, {
         method: 'POST',
@@ -2368,7 +2534,18 @@ export class SupabaseDataProvider implements IDataProvider {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ conversationId, text, senderType }),
+        body: JSON.stringify({
+          conversationId: input.conversationId,
+          text: input.text,
+          senderType,
+          msgType: input.msgType ?? 'text',
+          mediaUrl: input.mediaUrl,
+          attachmentName: input.attachmentName,
+          attachmentMime: input.attachmentMime,
+          replyMode: input.replyMode,
+          targetCommentId: input.targetCommentId,
+          mentionUsername: input.mentionUsername,
+        }),
       });
 
       const payload = (await resp.json().catch(() => ({}))) as {
@@ -2384,14 +2561,38 @@ export class SupabaseDataProvider implements IDataProvider {
 
       return {
         id: payload.id ?? `msg-${Date.now()}`,
-        conversationId,
+        conversationId: input.conversationId,
         senderType,
-        text,
+        text: input.text,
+        msgType: input.msgType ?? 'text',
+        mediaUrl: input.mediaUrl,
+        attachmentName: input.attachmentName,
+        attachmentMime: input.attachmentMime,
+        replyTarget: input.replyMode,
         sentAtLabel: formatDbTimestamp(payload.sentAtIso ?? new Date().toISOString()),
       };
     }
 
     throw new Error('Tu sesión ha expirado. Vuelve a iniciar sesión para enviar mensajes en vivo.');
+  }
+
+  async uploadChatAttachment(
+    workspaceId: string,
+    file: Blob,
+    fileName: string
+  ): Promise<{ url: string; mime: string; name: string }> {
+    const db = this.requireDb();
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const objectPath = `${workspaceId}/chat-attachments/${Date.now()}_${safeName}`;
+    const contentType = file.type || 'application/octet-stream';
+    const { error } = await db.storage
+      .from('aiposts-media')
+      .upload(objectPath, file, { contentType, upsert: true });
+    if (error) {
+      throw new Error(`No se pudo subir el archivo: ${error.message}`);
+    }
+    const { data } = db.storage.from('aiposts-media').getPublicUrl(objectPath);
+    return { url: data.publicUrl, mime: contentType, name: fileName };
   }
 
   async toggleBotPause(conversationId: string, paused: boolean): Promise<InboxConversation> {
@@ -2901,6 +3102,200 @@ export class SupabaseDataProvider implements IDataProvider {
     const db = this.requireDb();
     const { error } = await db.from('publish_queue').delete().eq('id', id);
     if (error) throw new Error(error.message);
+  }
+
+  async listSocialPosts(
+    workspaceId: string,
+    platform: 'instagram' | 'facebook' | 'all' = 'all'
+  ): Promise<SocialPostItem[]> {
+    if (!isValidUuid(workspaceId) || !this.client) return [];
+    let query = this.client
+      .from('social_posts')
+      .select('*, comments:social_post_comments(*)')
+      .eq('workspace_id', workspaceId)
+      .order('published_at', { ascending: false });
+
+    if (platform !== 'all') {
+      query = query.eq('platform', platform);
+    }
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+
+    return (data ?? []).map((row) => {
+      const rawComments = Array.isArray(row.comments)
+        ? (row.comments as Array<Record<string, unknown>>)
+        : [];
+      const comments: SocialPostCommentItem[] = rawComments
+        .map((c) => ({
+          id: String(c.id),
+          socialPostId: String(c.social_post_id),
+          parentCommentId: c.parent_comment_id ? String(c.parent_comment_id) : undefined,
+          externalCommentId: String(c.external_comment_id ?? ''),
+          authorExternalId: c.author_external_id ? String(c.author_external_id) : undefined,
+          authorUsername: String(c.author_username ?? 'usuario'),
+          isOwnReply: Boolean(c.is_own_reply),
+          text: String(c.text ?? ''),
+          commentedAtIso: String(c.commented_at ?? new Date().toISOString()),
+          commentedAtLabel: formatDbTimestamp(c.commented_at ? String(c.commented_at) : null),
+        }))
+        .sort((a, b) => a.commentedAtIso.localeCompare(b.commentedAtIso));
+
+      return {
+        id: String(row.id),
+        workspaceId: String(row.workspace_id),
+        platform: row.platform === 'facebook' ? 'facebook' : 'instagram',
+        externalPostId: String(row.external_post_id ?? ''),
+        permalink: row.permalink ? String(row.permalink) : undefined,
+        caption: String(row.caption ?? ''),
+        mediaType: String(row.media_type ?? 'IMAGE'),
+        mediaUrl: row.media_url ? String(row.media_url) : undefined,
+        thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : undefined,
+        likesCount: Number(row.likes_count ?? 0),
+        commentsCount: Number(row.comments_count ?? comments.length),
+        sharesCount: Number(row.shares_count ?? 0),
+        savesCount: Number(row.saves_count ?? 0),
+        reachCount: Number(row.reach_count ?? 0),
+        publishedAtIso: String(row.published_at ?? new Date().toISOString()),
+        publishedAtLabel: formatDbTimestamp(row.published_at ? String(row.published_at) : null),
+        lastCommentAtIso: row.last_comment_at
+          ? String(row.last_comment_at)
+          : comments[comments.length - 1]?.commentedAtIso,
+        comments,
+      };
+    });
+  }
+
+  async syncSocialPosts(workspaceId: string): Promise<{ instagram: number; facebook: number }> {
+    if (!isValidUuid(workspaceId) || !this.client || !this.botWorkerUrl) {
+      return { instagram: 0, facebook: 0 };
+    }
+    const { data: sessionData } = await this.client.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return { instagram: 0, facebook: 0 };
+    try {
+      const resp = await fetch(`${this.botWorkerUrl}/api/crm/sync-social-posts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ workspaceId }),
+      });
+      if (!resp.ok) return { instagram: 0, facebook: 0 };
+      const json = (await resp.json().catch(() => ({}))) as {
+        instagram?: number;
+        facebook?: number;
+      };
+      return {
+        instagram: Number(json.instagram ?? 0),
+        facebook: Number(json.facebook ?? 0),
+      };
+    } catch {
+      return { instagram: 0, facebook: 0 };
+    }
+  }
+
+  async replyPostComment(input: ReplyPostCommentInput): Promise<void> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado.');
+    }
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/reply-post-comment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const json = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!resp.ok || !json.ok) {
+      throw new Error(json.error ?? `No se pudo enviar respuesta (${resp.status}).`);
+    }
+  }
+
+  subscribeToSocialPostsChanges(workspaceId: string, onChange: () => void): () => void {
+    if (!this.client || !isValidUuid(workspaceId)) return () => undefined;
+    const channel = this.client
+      .channel(`social-posts-live-${workspaceId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'social_posts', filter: `workspace_id=eq.${workspaceId}` },
+        () => onChange()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'social_post_comments', filter: `workspace_id=eq.${workspaceId}` },
+        () => onChange()
+      )
+      .subscribe();
+    return () => {
+      void this.client?.removeChannel(channel);
+    };
+  }
+
+  async getWorkspaceAiConfig(workspaceId: string): Promise<WorkspaceAiConfig> {
+    const fallback: WorkspaceAiConfig = {
+      workspaceId,
+      providerMode: 'aipos_api',
+      autoReplyEnabled: true,
+      modelName: 'aipos-text',
+      hasCustomApiKey: false,
+      businessTemplate: 'generic',
+      genericSystemPrompt: GENERIC_DEFAULT_SYSTEM_PROMPT,
+      channelPrompts: {},
+      updatedAtIso: new Date().toISOString(),
+    };
+    if (!isValidUuid(workspaceId) || !this.client) return fallback;
+
+    const { data } = await this.client
+      .from('workspace_ai_settings_public')
+      .select('*')
+      .eq('workspace_id', workspaceId)
+      .maybeSingle();
+
+    if (!data) return fallback;
+    return {
+      workspaceId: String(data.workspace_id),
+      providerMode: (data.provider_mode as AiProviderMode) ?? 'aipos_api',
+      autoReplyEnabled: Boolean(data.auto_reply_enabled),
+      modelName: String(data.model_name ?? 'aipos-text'),
+      hasCustomApiKey: Boolean(data.has_custom_api_key),
+      maskedApiKey: data.masked_api_key ? String(data.masked_api_key) : undefined,
+      businessTemplate: (data.business_template as AiBusinessTemplateId) ?? 'generic',
+      genericSystemPrompt: String(data.generic_system_prompt ?? GENERIC_DEFAULT_SYSTEM_PROMPT),
+      channelPrompts: (data.channel_prompts as Partial<Record<SocialChannelType, string>>) ?? {},
+      updatedAtIso: String(data.updated_at ?? new Date().toISOString()),
+    };
+  }
+
+  async saveWorkspaceAiConfig(input: UpdateWorkspaceAiConfigInput): Promise<WorkspaceAiConfig> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/ai-settings`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      config?: WorkspaceAiConfig;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok || !json.config) {
+      throw new Error(json.error ?? `No se pudo guardar la configuración IA (${resp.status}).`);
+    }
+    return json.config;
   }
 }
 

@@ -45,16 +45,29 @@ export async function syncContactAndConversation(
   const ch = params.channel ?? 'whatsapp';
 
   try {
-    // 1. Buscar o crear contacto
+    // 1. Buscar o crear contacto (consolidando primero por external_id y luego por handle para Instagram/Facebook)
     const findContactRes = await fetch(
-      `${base}/rest/v1/contacts?workspace_id=eq.${cfg.workspaceId}&primary_channel=eq.${ch}&external_id=eq.${encodeURIComponent(params.waId)}&select=id,tags,full_name`,
+      `${base}/rest/v1/contacts?workspace_id=eq.${cfg.workspaceId}&primary_channel=eq.${ch}&external_id=eq.${encodeURIComponent(params.waId)}&select=id,tags,full_name,external_id`,
       { headers: h }
     );
-    const existingContacts = (await findContactRes.json()) as Array<{
+    let existingContacts = (await findContactRes.json()) as Array<{
       id: string;
       tags?: string[];
       full_name?: string;
+      external_id?: string | null;
     }>;
+
+    if ((!Array.isArray(existingContacts) || existingContacts.length === 0) && (ch === 'instagram' || ch === 'facebook') && params.phone.trim()) {
+      const normalizedHandle = params.phone.trim();
+      const byHandleRes = await fetch(
+        `${base}/rest/v1/contacts?workspace_id=eq.${cfg.workspaceId}&primary_channel=eq.${ch}&handle=ilike.${encodeURIComponent(normalizedHandle)}&select=id,tags,full_name,external_id&limit=1`,
+        { headers: h }
+      );
+      const byHandleRows = (await byHandleRes.json().catch(() => [])) as typeof existingContacts;
+      if (Array.isArray(byHandleRows) && byHandleRows.length > 0) {
+        existingContacts = byHandleRows;
+      }
+    }
 
     const defaultTag = ch === 'whatsapp' ? 'WhatsApp' : ch === 'instagram' ? 'Instagram' : 'Facebook';
     let contactId: string;
@@ -63,11 +76,19 @@ export async function syncContactAndConversation(
       const mergedTags = Array.from(
         new Set([...(existingContacts[0].tags ?? [defaultTag]), ...(params.tagToAdd ? [params.tagToAdd] : [])])
       );
+      const shouldUpgradeExternalId =
+        params.waId &&
+        !params.waId.startsWith('ig_comment:') &&
+        !params.waId.startsWith('handle:') &&
+        (!existingContacts[0].external_id ||
+          existingContacts[0].external_id.startsWith('ig_comment:') ||
+          existingContacts[0].external_id.startsWith('handle:'));
       await fetch(`${base}/rest/v1/contacts?id=eq.${contactId}`, {
         method: 'PATCH',
         headers: h,
         body: JSON.stringify({
           ...(params.name ? { full_name: params.name } : {}),
+          ...(shouldUpgradeExternalId ? { external_id: params.waId } : {}),
           tags: mergedTags,
           last_inbound_at: params.lastMessageAtIso ?? new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -160,6 +181,14 @@ export async function syncMessageRowToSupabase(
     senderType: 'contact' | 'bot' | 'agent';
     text: string;
     msgType?: string;
+    mediaUrl?: string;
+    attachmentName?: string;
+    attachmentMime?: string;
+    sourceType?: 'dm' | 'post_comment';
+    sourcePostId?: string;
+    sourceExternalPostId?: string;
+    sourceExternalCommentId?: string;
+    replyTarget?: 'dm' | 'comment';
     externalMessageId?: string;
     sentAtIso?: string;
   }
@@ -181,6 +210,14 @@ export async function syncMessageRowToSupabase(
         sender_type: params.senderType,
         text: params.text.slice(0, 4000),
         msg_type: params.msgType ?? 'text',
+        ...(params.mediaUrl ? { media_url: params.mediaUrl } : {}),
+        ...(params.attachmentName ? { attachment_name: params.attachmentName } : {}),
+        ...(params.attachmentMime ? { attachment_mime: params.attachmentMime } : {}),
+        source_type: params.sourceType ?? 'dm',
+        ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
+        ...(params.sourceExternalPostId ? { source_external_post_id: params.sourceExternalPostId } : {}),
+        ...(params.sourceExternalCommentId ? { source_external_comment_id: params.sourceExternalCommentId } : {}),
+        ...(params.replyTarget ? { reply_target: params.replyTarget } : {}),
         ...(params.externalMessageId ? { external_message_id: params.externalMessageId } : {}),
         sent_at: params.sentAtIso ?? new Date().toISOString(),
       }),
@@ -195,7 +232,7 @@ export async function syncMessageRowToSupabase(
 }
 
 /**
- * Inserta un lote de mensajes idempotentes en UNA sola llamada HTTP a PostgREST (evita límite de 50 subrequests en Workers).
+ * Inserta o fusiona un lote de mensajes idempotentes en UNA sola llamada HTTP a PostgREST.
  */
 export async function syncMessagesBatchToSupabase(
   cfg: SupabaseBridgeConfig,
@@ -204,6 +241,14 @@ export async function syncMessagesBatchToSupabase(
     senderType: 'contact' | 'bot' | 'agent';
     text: string;
     msgType?: string;
+    mediaUrl?: string;
+    attachmentName?: string;
+    attachmentMime?: string;
+    sourceType?: 'dm' | 'post_comment';
+    sourcePostId?: string;
+    sourceExternalPostId?: string;
+    sourceExternalCommentId?: string;
+    replyTarget?: 'dm' | 'comment';
     externalMessageId: string;
     sentAtIso: string;
   }>
@@ -214,7 +259,7 @@ export async function syncMessagesBatchToSupabase(
     const res = await fetch(`${base}/rest/v1/messages?on_conflict=external_message_id`, {
       method: 'POST',
       headers: sbHeaders(cfg.supabaseSecretKey, {
-        Prefer: 'resolution=ignore-duplicates,return=representation',
+        Prefer: 'resolution=merge-duplicates,return=representation',
       }),
       body: JSON.stringify(
         items.map((p) => ({
@@ -223,6 +268,14 @@ export async function syncMessagesBatchToSupabase(
           sender_type: p.senderType,
           text: p.text.slice(0, 4000),
           msg_type: p.msgType ?? 'text',
+          ...(p.mediaUrl ? { media_url: p.mediaUrl } : {}),
+          ...(p.attachmentName ? { attachment_name: p.attachmentName } : {}),
+          ...(p.attachmentMime ? { attachment_mime: p.attachmentMime } : {}),
+          source_type: p.sourceType ?? 'dm',
+          ...(p.sourcePostId ? { source_post_id: p.sourcePostId } : {}),
+          ...(p.sourceExternalPostId ? { source_external_post_id: p.sourceExternalPostId } : {}),
+          ...(p.sourceExternalCommentId ? { source_external_comment_id: p.sourceExternalCommentId } : {}),
+          ...(p.replyTarget ? { reply_target: p.replyTarget } : {}),
           external_message_id: p.externalMessageId,
           sent_at: p.sentAtIso,
         }))
@@ -388,4 +441,81 @@ export async function resolveWorkspaceChannelForPublish(
     accessToken: ch?.encrypted_token || null,
     handle: ch?.handle || null,
   };
+}
+
+/**
+ * Fusiona conversaciones antiguas de Instagram duplicadas por comentario (`ig_comment:*`)
+ * del mismo usuario (`handle` idéntico) dentro de una única conversación por usuario.
+ */
+export async function mergeDuplicateInstagramConversations(cfg: SupabaseBridgeConfig): Promise<void> {
+  if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) return;
+  const base = cfg.supabaseUrl.replace(/\/$/, '');
+  const h = sbHeaders(cfg.supabaseSecretKey);
+
+  try {
+    const contactsRes = await fetch(
+      `${base}/rest/v1/contacts?workspace_id=eq.${encodeURIComponent(cfg.workspaceId)}&primary_channel=eq.instagram&select=id,handle,external_id,created_at&order=created_at.asc`,
+      { headers: h }
+    );
+    const contacts = (await contactsRes.json().catch(() => [])) as Array<{
+      id: string;
+      handle?: string | null;
+      external_id?: string | null;
+      created_at?: string;
+    }>;
+    if (!Array.isArray(contacts) || contacts.length < 2) return;
+
+    const groups = new Map<string, typeof contacts>();
+    for (const c of contacts) {
+      const key = (c.handle ?? '').trim().toLowerCase();
+      if (!key) continue;
+      const arr = groups.get(key) ?? [];
+      arr.push(c);
+      groups.set(key, arr);
+    }
+
+    for (const [, list] of groups) {
+      if (list.length < 2) continue;
+      const primary =
+        list.find((c) => c.external_id && !c.external_id.startsWith('ig_comment:')) ?? list[0];
+      const duplicates = list.filter((c) => c.id !== primary.id);
+      if (!duplicates.length) continue;
+
+      const primConvRes = await fetch(
+        `${base}/rest/v1/conversations?workspace_id=eq.${encodeURIComponent(cfg.workspaceId)}&contact_id=eq.${primary.id}&channel=eq.instagram&select=id,unread_count`,
+        { headers: h }
+      );
+      const primConvs = (await primConvRes.json().catch(() => [])) as Array<{
+        id: string;
+        unread_count?: number;
+      }>;
+      const primConvId = primConvs[0]?.id;
+      if (!primConvId) continue;
+
+      for (const dup of duplicates) {
+        const dupConvRes = await fetch(
+          `${base}/rest/v1/conversations?workspace_id=eq.${encodeURIComponent(cfg.workspaceId)}&contact_id=eq.${dup.id}&channel=eq.instagram&select=id`,
+          { headers: h }
+        );
+        const dupConvs = (await dupConvRes.json().catch(() => [])) as Array<{ id: string }>;
+        for (const dc of dupConvs) {
+          await fetch(`${base}/rest/v1/messages?conversation_id=eq.${dc.id}`, {
+            method: 'PATCH',
+            headers: h,
+            body: JSON.stringify({ conversation_id: primConvId }),
+          });
+          await fetch(`${base}/rest/v1/conversations?id=eq.${dc.id}`, {
+            method: 'DELETE',
+            headers: h,
+          });
+        }
+        await fetch(`${base}/rest/v1/contacts?id=eq.${dup.id}`, {
+          method: 'DELETE',
+          headers: h,
+        });
+      }
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'merge_ig_dup_error', error: String(err) }));
+  }
 }

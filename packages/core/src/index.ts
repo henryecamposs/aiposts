@@ -15,5 +15,6 @@ export * from './lib/crm-analytics.js';
 export * from './lib/meta-security.js';
 export * from './data/mocks.js';
 export * from './data/bots-commerce-mocks.js';
+export * from './data/ai-templates.js';
 export * from './services/provider.js';
 export * from './stores/app.store.js';

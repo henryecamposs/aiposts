@@ -91,12 +91,47 @@ export const Badge: React.FC<React.HTMLAttributes<HTMLSpanElement> & { tone?: Ba
   );
 };
 
-/* --- CHANNEL BADGE --- */
-const CHANNEL_META: Record<SocialChannelType, { label: string; short: string; Icon: React.FC<{ className?: string }> }> = {
-  instagram: { label: 'Instagram', short: 'IG', Icon: Instagram },
-  facebook: { label: 'Facebook', short: 'FB', Icon: Facebook },
-  whatsapp: { label: 'WhatsApp', short: 'WA', Icon: MessageCircle },
-  tiktok: { label: 'TikTok', short: 'TT', Icon: Clapperboard },
+/* --- CHANNEL BADGE & BRAND ICON --- */
+const CHANNEL_META: Record<
+  SocialChannelType,
+  { label: string; short: string; colorClass: string; bgBadgeClass: string; Icon: React.FC<{ className?: string }> }
+> = {
+  instagram: {
+    label: 'Instagram',
+    short: 'IG',
+    colorClass: 'text-[#E1306C]',
+    bgBadgeClass: 'bg-[#E1306C]/15 text-[#E1306C] border-[#E1306C]/30',
+    Icon: Instagram,
+  },
+  facebook: {
+    label: 'Facebook',
+    short: 'FB',
+    colorClass: 'text-[#1877F2]',
+    bgBadgeClass: 'bg-[#1877F2]/15 text-[#1877F2] border-[#1877F2]/30',
+    Icon: Facebook,
+  },
+  whatsapp: {
+    label: 'WhatsApp',
+    short: 'WA',
+    colorClass: 'text-[#25D366]',
+    bgBadgeClass: 'bg-[#25D366]/15 text-[#25D366] border-[#25D366]/30',
+    Icon: MessageCircle,
+  },
+  tiktok: {
+    label: 'TikTok',
+    short: 'TT',
+    colorClass: 'text-[#06B6D4]',
+    bgBadgeClass: 'bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/30',
+    Icon: Clapperboard,
+  },
+};
+
+export const ChannelBrandIcon: React.FC<{
+  channel: SocialChannelType;
+  className?: string;
+}> = ({ channel, className }) => {
+  const { Icon, colorClass } = CHANNEL_META[channel];
+  return <Icon className={cn('w-4 h-4 shrink-0', colorClass, className)} />;
 };
 
 export const ChannelBadge: React.FC<{
@@ -104,12 +139,18 @@ export const ChannelBadge: React.FC<{
   compact?: boolean;
   className?: string;
 }> = ({ channel, compact = false, className }) => {
-  const { label, short, Icon } = CHANNEL_META[channel];
+  const { label, short, Icon, bgBadgeClass } = CHANNEL_META[channel];
   return (
-    <Badge tone="soft" className={cn('gap-1', className)}>
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight whitespace-nowrap border',
+        bgBadgeClass,
+        className
+      )}
+    >
       <Icon className="w-3 h-3 shrink-0" />
       <span>{compact ? short : label}</span>
-    </Badge>
+    </span>
   );
 };
 

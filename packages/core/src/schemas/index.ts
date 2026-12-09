@@ -45,8 +45,30 @@ export const workspaceSettingsSchema = z.object({
   whatsappContact: z.string().optional(),
 });
 
+export const workspaceAiSettingsSchema = z.object({
+  providerMode: z.enum(['aipos_api', 'gemini', 'openai']),
+  autoReplyEnabled: z.boolean(),
+  modelName: z.string().min(2, 'Selecciona o escribe un modelo'),
+  apiKey: z.string().optional(),
+  businessTemplate: z.enum([
+    'generic',
+    'sales',
+    'support',
+    'personal_brand',
+    'health',
+    'restaurant',
+    'real_estate',
+    'saas_tech',
+  ]),
+  genericSystemPrompt: z.string().min(10, 'Escribe el prompt genérico (mínimo 10 caracteres)'),
+  whatsappPrompt: z.string().optional(),
+  instagramPrompt: z.string().optional(),
+  facebookPrompt: z.string().optional(),
+});
+
 export type LoginFormValues = z.infer<typeof loginSchema>;
 export type CreatePostFormValues = z.infer<typeof createPostSchema>;
 export type CreateFlowFormValues = z.infer<typeof createFlowSchema>;
 export type CreateContactFormValues = z.infer<typeof createContactSchema>;
 export type WorkspaceSettingsFormValues = z.infer<typeof workspaceSettingsSchema>;
+export type WorkspaceAiSettingsFormValues = z.infer<typeof workspaceAiSettingsSchema>;

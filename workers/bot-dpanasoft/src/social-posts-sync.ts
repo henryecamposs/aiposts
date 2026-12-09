@@ -1,0 +1,490 @@
+// Fecha y hora: 2026-12-08 21:09:02-04:00
+// Sincronización de Publicaciones Facebook/Instagram + Métricas (Me gusta, Compartidos, Comentarios, Guardados) y Respuesta en Post/DM
+
+import {
+  syncContactAndConversation,
+  syncMessageRowToSupabase,
+  type SupabaseBridgeConfig,
+} from './supabase-sync';
+
+function sbHeaders(secretKey: string, extra?: Record<string, string>): Record<string, string> {
+  return {
+    apikey: secretKey,
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+}
+
+interface UpsertSocialPostPayload {
+  workspace_id: string;
+  platform: 'instagram' | 'facebook';
+  external_post_id: string;
+  permalink?: string | null;
+  caption: string;
+  media_type: string;
+  media_url?: string | null;
+  thumbnail_url?: string | null;
+  likes_count: number;
+  comments_count: number;
+  shares_count: number;
+  saves_count: number;
+  reach_count: number;
+  published_at: string;
+  last_comment_at?: string | null;
+  synced_at: string;
+}
+
+interface UpsertSocialCommentPayload {
+  workspace_id: string;
+  social_post_id: string;
+  external_comment_id: string;
+  author_external_id?: string | null;
+  author_username: string;
+  is_own_reply: boolean;
+  text: string;
+  commented_at: string;
+}
+
+async function fetchIgInsights(
+  mediaId: string,
+  accessToken: string
+): Promise<{ saves: number; shares: number; reach: number }> {
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(mediaId)}/insights?metric=saved,shares,reach&access_token=${encodeURIComponent(accessToken)}`
+    );
+    if (!res.ok) return { saves: 0, shares: 0, reach: 0 };
+    const json = (await res.json()) as {
+      data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+    };
+    let saves = 0;
+    let shares = 0;
+    let reach = 0;
+    for (const m of json.data ?? []) {
+      const val = Number(m.values?.[0]?.value ?? 0);
+      if (m.name === 'saved') saves = val;
+      if (m.name === 'shares') shares = val;
+      if (m.name === 'reach') reach = val;
+    }
+    return { saves, shares, reach };
+  } catch {
+    return { saves: 0, shares: 0, reach: 0 };
+  }
+}
+
+export async function syncWorkspaceSocialPosts(params: {
+  sbCfg: SupabaseBridgeConfig;
+  pageId: string;
+  igUserId: string;
+  pageAccessToken: string;
+  sysToken: string;
+}): Promise<{
+  instagram: number;
+  facebook: number;
+  postIdByExternal: Record<string, string>;
+}> {
+  if (!params.sbCfg.supabaseUrl || !params.sbCfg.supabaseSecretKey) {
+    return { instagram: 0, facebook: 0, postIdByExternal: {} };
+  }
+  const base = params.sbCfg.supabaseUrl.replace(/\/$/, '');
+  const nowIso = new Date().toISOString();
+  const postPayloads: UpsertSocialPostPayload[] = [];
+  const rawCommentsByExternalPost: Record<
+    string,
+    Array<Omit<UpsertSocialCommentPayload, 'social_post_id'>>
+  > = {};
+
+  let igCount = 0;
+  let fbCount = 0;
+
+  // 1. Sincronizar publicaciones y comentarios de Instagram
+  if (params.igUserId && params.sysToken) {
+    const igUrl =
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(params.igUserId)}/media` +
+      `?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,comments.limit(30){id,text,username,timestamp,from,replies.limit(15){id,text,username,timestamp,from}}` +
+      `&limit=20&access_token=${encodeURIComponent(params.sysToken)}`;
+    const igRes = await fetch(igUrl).catch(() => null);
+    if (igRes?.ok) {
+      const igJson = (await igRes.json()) as {
+        data?: Array<{
+          id?: string;
+          caption?: string;
+          media_type?: string;
+          media_url?: string;
+          thumbnail_url?: string;
+          permalink?: string;
+          timestamp?: string;
+          like_count?: number;
+          comments_count?: number;
+          comments?: {
+            data?: Array<{
+              id?: string;
+              text?: string;
+              username?: string;
+              timestamp?: string;
+              from?: { id?: string; username?: string };
+              replies?: {
+                data?: Array<{
+                  id?: string;
+                  text?: string;
+                  username?: string;
+                  timestamp?: string;
+                  from?: { id?: string; username?: string };
+                }>;
+              };
+            }>;
+          };
+        }>;
+      };
+
+      const mediaRows = igJson.data ?? [];
+      for (const m of mediaRows) {
+        const extId = String(m.id ?? '').trim();
+        if (!extId) continue;
+        igCount += 1;
+
+        const insights = await fetchIgInsights(extId, params.sysToken);
+        const flatComments: Array<Omit<UpsertSocialCommentPayload, 'social_post_id'>> = [];
+        let lastCommentIso: string | null = null;
+
+        for (const c of m.comments?.data ?? []) {
+          const cid = String(c.id ?? '').trim();
+          const ctext = String(c.text ?? '').trim();
+          const cuser = String(c.username || c.from?.username || 'instagram').trim();
+          const ctime = c.timestamp ? new Date(c.timestamp).toISOString() : nowIso;
+          if (!cid || !ctext) continue;
+          if (!lastCommentIso || ctime > lastCommentIso) lastCommentIso = ctime;
+          flatComments.push({
+            workspace_id: params.sbCfg.workspaceId,
+            external_comment_id: cid,
+            author_external_id: c.from?.id ? String(c.from.id) : null,
+            author_username: cuser,
+            is_own_reply: c.from?.id === params.igUserId || cuser.toLowerCase() === 'dpanasoftve',
+            text: ctext,
+            commented_at: ctime,
+          });
+          for (const r of c.replies?.data ?? []) {
+            const rid = String(r.id ?? '').trim();
+            const rtext = String(r.text ?? '').trim();
+            const ruser = String(r.username || r.from?.username || 'dpanasoftve').trim();
+            const rtime = r.timestamp ? new Date(r.timestamp).toISOString() : ctime;
+            if (!rid || !rtext) continue;
+            if (!lastCommentIso || rtime > lastCommentIso) lastCommentIso = rtime;
+            flatComments.push({
+              workspace_id: params.sbCfg.workspaceId,
+              external_comment_id: rid,
+              author_external_id: r.from?.id ? String(r.from.id) : null,
+              author_username: ruser,
+              is_own_reply: r.from?.id === params.igUserId || ruser.toLowerCase() === 'dpanasoftve',
+              text: rtext,
+              commented_at: rtime,
+            });
+          }
+        }
+
+        rawCommentsByExternalPost[`instagram:${extId}`] = flatComments;
+        postPayloads.push({
+          workspace_id: params.sbCfg.workspaceId,
+          platform: 'instagram',
+          external_post_id: extId,
+          permalink: m.permalink ?? null,
+          caption: String(m.caption ?? ''),
+          media_type: String(m.media_type ?? 'IMAGE'),
+          media_url: m.media_url ?? m.thumbnail_url ?? null,
+          thumbnail_url: m.thumbnail_url ?? m.media_url ?? null,
+          likes_count: Number(m.like_count ?? 0),
+          comments_count: Number(m.comments_count ?? flatComments.length),
+          shares_count: insights.shares,
+          saves_count: insights.saves,
+          reach_count: insights.reach,
+          published_at: m.timestamp ? new Date(m.timestamp).toISOString() : nowIso,
+          last_comment_at: lastCommentIso,
+          synced_at: nowIso,
+        });
+      }
+    }
+  }
+
+  // 2. Sincronizar publicaciones de Facebook Page
+  if (params.pageId && params.pageAccessToken) {
+    const fbUrl =
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/posts` +
+      `?fields=id,message,created_time,permalink_url,full_picture,shares,reactions.summary(true),comments.limit(25){id,message,created_time,from,comments.limit(10){id,message,created_time,from}}` +
+      `&limit=20&access_token=${encodeURIComponent(params.pageAccessToken)}`;
+    const fbRes = await fetch(fbUrl).catch(() => null);
+    if (fbRes?.ok) {
+      const fbJson = (await fbRes.json()) as {
+        data?: Array<{
+          id?: string;
+          message?: string;
+          created_time?: string;
+          permalink_url?: string;
+          full_picture?: string;
+          shares?: { count?: number };
+          reactions?: { summary?: { total_count?: number } };
+          comments?: {
+            data?: Array<{
+              id?: string;
+              message?: string;
+              created_time?: string;
+              from?: { id?: string; name?: string };
+              comments?: {
+                data?: Array<{
+                  id?: string;
+                  message?: string;
+                  created_time?: string;
+                  from?: { id?: string; name?: string };
+                }>;
+              };
+            }>;
+          };
+        }>;
+      };
+
+      for (const p of fbJson.data ?? []) {
+        const extId = String(p.id ?? '').trim();
+        if (!extId) continue;
+        fbCount += 1;
+
+        const flatComments: Array<Omit<UpsertSocialCommentPayload, 'social_post_id'>> = [];
+        let lastCommentIso: string | null = null;
+        for (const c of p.comments?.data ?? []) {
+          const cid = String(c.id ?? '').trim();
+          const ctext = String(c.message ?? '').trim();
+          const cname = String(c.from?.name || 'facebook_user').trim();
+          const ctime = c.created_time ? new Date(c.created_time).toISOString() : nowIso;
+          if (!cid || !ctext) continue;
+          if (!lastCommentIso || ctime > lastCommentIso) lastCommentIso = ctime;
+          flatComments.push({
+            workspace_id: params.sbCfg.workspaceId,
+            external_comment_id: cid,
+            author_external_id: c.from?.id ? String(c.from.id) : null,
+            author_username: cname,
+            is_own_reply: c.from?.id === params.pageId,
+            text: ctext,
+            commented_at: ctime,
+          });
+          for (const r of c.comments?.data ?? []) {
+            const rid = String(r.id ?? '').trim();
+            const rtext = String(r.message ?? '').trim();
+            const rname = String(r.from?.name || 'Página').trim();
+            const rtime = r.created_time ? new Date(r.created_time).toISOString() : ctime;
+            if (!rid || !rtext) continue;
+            if (!lastCommentIso || rtime > lastCommentIso) lastCommentIso = rtime;
+            flatComments.push({
+              workspace_id: params.sbCfg.workspaceId,
+              external_comment_id: rid,
+              author_external_id: r.from?.id ? String(r.from.id) : null,
+              author_username: rname,
+              is_own_reply: r.from?.id === params.pageId,
+              text: rtext,
+              commented_at: rtime,
+            });
+          }
+        }
+
+        rawCommentsByExternalPost[`facebook:${extId}`] = flatComments;
+        postPayloads.push({
+          workspace_id: params.sbCfg.workspaceId,
+          platform: 'facebook',
+          external_post_id: extId,
+          permalink: p.permalink_url ?? null,
+          caption: String(p.message ?? ''),
+          media_type: p.full_picture ? 'IMAGE' : 'STATUS',
+          media_url: p.full_picture ?? null,
+          thumbnail_url: p.full_picture ?? null,
+          likes_count: Number(p.reactions?.summary?.total_count ?? 0),
+          comments_count: flatComments.length,
+          shares_count: Number(p.shares?.count ?? 0),
+          saves_count: 0,
+          reach_count: 0,
+          published_at: p.created_time ? new Date(p.created_time).toISOString() : nowIso,
+          last_comment_at: lastCommentIso,
+          synced_at: nowIso,
+        });
+      }
+    }
+  }
+
+  const postIdByExternal: Record<string, string> = {};
+  if (postPayloads.length > 0) {
+    const upsertRes = await fetch(
+      `${base}/rest/v1/social_posts?on_conflict=workspace_id,platform,external_post_id`,
+      {
+        method: 'POST',
+        headers: sbHeaders(params.sbCfg.supabaseSecretKey, {
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        }),
+        body: JSON.stringify(postPayloads),
+      }
+    );
+    if (upsertRes.ok) {
+      const savedPosts = (await upsertRes.json()) as Array<{
+        id: string;
+        platform: string;
+        external_post_id: string;
+      }>;
+      const commentBatch: UpsertSocialCommentPayload[] = [];
+      for (const sp of savedPosts) {
+        postIdByExternal[sp.external_post_id] = sp.id;
+        const key = `${sp.platform}:${sp.external_post_id}`;
+        for (const c of rawCommentsByExternalPost[key] ?? []) {
+          commentBatch.push({ ...c, social_post_id: sp.id });
+        }
+      }
+      if (commentBatch.length > 0) {
+        await fetch(
+          `${base}/rest/v1/social_post_comments?on_conflict=workspace_id,external_comment_id`,
+          {
+            method: 'POST',
+            headers: sbHeaders(params.sbCfg.supabaseSecretKey, {
+              Prefer: 'resolution=merge-duplicates,return=minimal',
+            }),
+            body: JSON.stringify(commentBatch),
+          }
+        );
+      }
+    }
+  }
+
+  return { instagram: igCount, facebook: fbCount, postIdByExternal };
+}
+
+export async function replyToSocialPostComment(params: {
+  sbCfg: SupabaseBridgeConfig;
+  socialPostId: string;
+  commentId: string;
+  platform: 'instagram' | 'facebook';
+  pageId: string;
+  pageAccessToken: string;
+  sysToken: string;
+  target: 'comment' | 'dm';
+  text: string;
+  mentionUsername?: string;
+  authorExternalId?: string;
+}): Promise<{ externalId?: string; postedText: string }> {
+  const cleanUser = (params.mentionUsername ?? '').replace(/^@/, '').trim();
+  const baseText = params.text.trim();
+  const postedText =
+    params.target === 'comment' && cleanUser && !baseText.startsWith(`@${cleanUser}`)
+      ? `@${cleanUser} ${baseText}`
+      : baseText;
+
+  let externalId: string | undefined;
+
+  if (params.target === 'comment') {
+    const endpoint =
+      params.platform === 'instagram'
+        ? `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/replies?access_token=${encodeURIComponent(params.sysToken || params.pageAccessToken)}`
+        : `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/comments?access_token=${encodeURIComponent(params.pageAccessToken)}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: postedText }),
+    });
+    if (!res.ok) {
+      const errTxt = await res.text();
+      throw new Error(`Error respondiendo comentario (${res.status}): ${errTxt}`);
+    }
+    const json = (await res.json().catch(() => ({}))) as { id?: string };
+    externalId = json.id;
+
+    // Guardar en social_post_comments
+    if (params.sbCfg.supabaseUrl && params.sbCfg.supabaseSecretKey && externalId) {
+      const base = params.sbCfg.supabaseUrl.replace(/\/$/, '');
+      await fetch(
+        `${base}/rest/v1/social_post_comments?on_conflict=workspace_id,external_comment_id`,
+        {
+          method: 'POST',
+          headers: sbHeaders(params.sbCfg.supabaseSecretKey, {
+            Prefer: 'resolution=merge-duplicates,return=minimal',
+          }),
+          body: JSON.stringify([
+            {
+              workspace_id: params.sbCfg.workspaceId,
+              social_post_id: params.socialPostId,
+              external_comment_id: externalId,
+              author_username: params.platform === 'instagram' ? 'dpanasoftve' : 'DPana Soft',
+              is_own_reply: true,
+              text: postedText,
+              commented_at: new Date().toISOString(),
+            },
+          ]),
+        }
+      );
+    }
+  } else {
+    // DM / Private Reply desde comentario
+    const dmRes = await fetch(
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/messages?access_token=${encodeURIComponent(params.pageAccessToken)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: { comment_id: params.commentId },
+          message: { text: postedText.slice(0, 2000) },
+        }),
+      }
+    );
+    if (!dmRes.ok) {
+      // Respaldo: intentar enviar por recipient.id si disponemos de authorExternalId
+      if (params.authorExternalId) {
+        const directRes = await fetch(
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/messages?access_token=${encodeURIComponent(params.pageAccessToken)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              recipient: { id: params.authorExternalId },
+              messaging_type: 'RESPONSE',
+              message: { text: postedText.slice(0, 2000) },
+            }),
+          }
+        );
+        if (!directRes.ok) {
+          const errTxt = await directRes.text();
+          throw new Error(`Error enviando DM al usuario (${directRes.status}): ${errTxt}`);
+        }
+        const dJson = (await directRes.json().catch(() => ({}))) as { message_id?: string };
+        externalId = dJson.message_id;
+      } else {
+        const errTxt = await dmRes.text();
+        throw new Error(`Error enviando DM privado (${dmRes.status}): ${errTxt}`);
+      }
+    } else {
+      const dmJson = (await dmRes.json().catch(() => ({}))) as { message_id?: string };
+      externalId = dmJson.message_id;
+    }
+  }
+
+  // Espejar en la conversación unificada del usuario en Inbox
+  if (cleanUser) {
+    const handle = params.platform === 'instagram' ? `@${cleanUser}` : cleanUser;
+    const convState = await syncContactAndConversation(params.sbCfg, {
+      channel: params.platform,
+      waId: params.authorExternalId || `handle:${handle.toLowerCase()}`,
+      name: handle,
+      phone: handle,
+      lastPreview: postedText,
+      lastMessageAtIso: new Date().toISOString(),
+      incrementUnread: false,
+      tagToAdd: params.platform === 'instagram' ? 'Instagram' : 'Facebook',
+    });
+    if (convState) {
+      await syncMessageRowToSupabase(params.sbCfg, {
+        conversationId: convState.conversationId,
+        senderType: 'agent',
+        text: postedText,
+        msgType: 'text',
+        externalMessageId: externalId ? `meta:${params.platform}:reply:${externalId}` : undefined,
+        sentAtIso: new Date().toISOString(),
+        sourceType: params.target === 'comment' ? 'post_comment' : 'dm',
+        sourcePostId: params.socialPostId,
+        sourceExternalCommentId: params.commentId,
+        replyTarget: params.target,
+      });
+    }
+  }
+
+  return { externalId, postedText };
+}

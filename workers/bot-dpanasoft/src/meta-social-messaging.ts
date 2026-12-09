@@ -24,7 +24,23 @@ export async function sendMetaSocialMessage(params: {
   pageAccessToken: string;
   recipientId: string;
   text: string;
+  msgType?: string;
+  mediaUrl?: string;
 }): Promise<{ messageId?: string }> {
+  let messageBody: Record<string, unknown> = { text: params.text.slice(0, 2000) };
+  if (
+    params.mediaUrl &&
+    (params.msgType === 'image' || params.msgType === 'audio' || params.msgType === 'document')
+  ) {
+    const attachmentType = params.msgType === 'document' ? 'file' : params.msgType;
+    messageBody = {
+      attachment: {
+        type: attachmentType,
+        payload: { url: params.mediaUrl, is_reusable: true },
+      },
+    };
+  }
+
   const res = await fetch(
     `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/messages`,
     {
@@ -36,7 +52,7 @@ export async function sendMetaSocialMessage(params: {
       body: JSON.stringify({
         recipient: { id: params.recipientId },
         messaging_type: 'RESPONSE',
-        message: { text: params.text.slice(0, 2000) },
+        message: messageBody,
       }),
     }
   );
@@ -115,6 +131,7 @@ export async function syncInstagramComments(params: {
   igUserId: string;
   accessToken: string;
   sbCfg: SupabaseBridgeConfig;
+  postIdByExternal?: Record<string, string>;
 }): Promise<{ syncedConversations: number; syncedMessages: number }> {
   const url =
     `https://graph.facebook.com/v22.0/${encodeURIComponent(params.igUserId)}/media` +
@@ -153,6 +170,9 @@ export async function syncInstagramComments(params: {
   let syncedMessages = 0;
 
   for (const media of json.data ?? []) {
+    const extPostId = String(media.id ?? '').trim();
+    const mappedPostId = extPostId ? params.postIdByExternal?.[extPostId] : undefined;
+
     for (const comment of media.comments?.data ?? []) {
       const commentId = String(comment.id ?? '').trim();
       const body = String(comment.text ?? '').trim();
@@ -168,13 +188,21 @@ export async function syncInstagramComments(params: {
         senderType: 'contact' | 'agent';
         text: string;
         msgType: string;
+        sourceType: 'post_comment';
+        sourcePostId?: string;
+        sourceExternalPostId?: string;
+        sourceExternalCommentId: string;
         externalMessageId: string;
         sentAtIso: string;
       }> = [
         {
           senderType: 'contact',
-          text: `💬 Comentario en post: ${body}`,
+          text: body,
           msgType: 'text',
+          sourceType: 'post_comment',
+          sourcePostId: mappedPostId,
+          sourceExternalPostId: extPostId || undefined,
+          sourceExternalCommentId: commentId,
           externalMessageId: `meta:ig_comment:${commentId}`,
           sentAtIso: commentTime,
         },
@@ -190,6 +218,10 @@ export async function syncInstagramComments(params: {
           senderType: isOwn ? 'agent' : 'contact',
           text: replyBody,
           msgType: 'text',
+          sourceType: 'post_comment',
+          sourcePostId: mappedPostId,
+          sourceExternalPostId: extPostId || undefined,
+          sourceExternalCommentId: commentId,
           externalMessageId: `meta:ig_reply:${replyId}`,
           sentAtIso: reply.timestamp ? new Date(reply.timestamp).toISOString() : commentTime,
         });
@@ -198,13 +230,18 @@ export async function syncInstagramComments(params: {
       threadMessages.sort((a, b) => a.sentAtIso.localeCompare(b.sentAtIso));
       const latest = threadMessages[threadMessages.length - 1];
       const displayName = username ? `@${username}` : `Instagram ${commentId.slice(-6)}`;
+      const consolidatedWaId = comment.from?.id
+        ? String(comment.from.id)
+        : username
+          ? `handle:@${username.toLowerCase()}`
+          : `ig_comment:${commentId}`;
 
       const state = await syncContactAndConversation(params.sbCfg, {
         channel: 'instagram',
-        waId: `ig_comment:${commentId}`,
+        waId: consolidatedWaId,
         name: displayName,
         phone: displayName,
-        lastPreview: latest.text,
+        lastPreview: `💬 ${latest.text}`,
         lastMessageAtIso: latest.sentAtIso,
         incrementUnread: false,
         tagToAdd: 'Instagram',

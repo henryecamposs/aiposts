@@ -11,6 +11,7 @@ import { DashboardModule } from '@/components/modules/dashboard/DashboardModule'
 import { FlowsModule } from '@/components/modules/flows/FlowsModule';
 import { StoreModule } from '@/components/modules/store/StoreModule';
 import { InboxModule } from '@/components/modules/inbox/InboxModule';
+import { PublicationsModule } from '@/components/modules/publications/PublicationsModule';
 import { PostsStudioModule } from '@/components/modules/studio/PostsStudioModule';
 import { ContactsModule } from '@/components/modules/contacts/ContactsModule';
 import { ChannelsModule } from '@/components/modules/channels/ChannelsModule';
@@ -145,7 +146,8 @@ const AppWorkspace: React.FC = () => {
       {activeSection === 'dashboard' && <DashboardModule onNavigate={setActiveSection} />}
       {activeSection === 'flows' && <FlowsModule />}
       {activeSection === 'store' && <StoreModule />}
-      {activeSection === 'inbox' && <InboxModule />}
+      {activeSection === 'inbox' && <InboxModule onOpenPublications={() => setActiveSection('publications')} />}
+      {activeSection === 'publications' && <PublicationsModule />}
       {activeSection === 'posts_studio' && (
         <PostsStudioModule onNavigate={setActiveSection} />
       )}
