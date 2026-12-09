@@ -226,114 +226,128 @@ export default {
           : text;
 
       // Enviar realmente según el canal (WhatsApp Cloud API, Facebook Messenger o Instagram Direct/Comment)
-      if (convInfo.channel === 'whatsapp') {
-        if (!phoneId || !waToken) {
-          return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
-        }
-        if (mediaUrl && (msgType === 'image' || msgType === 'audio' || msgType === 'document')) {
-          await sendWhatsAppMedia(phoneId, waToken, convInfo.waId, msgType, mediaUrl, rawText || attachmentName);
-        } else {
-          await sendWhatsAppText(phoneId, waToken, convInfo.waId, finalText);
-        }
-      } else if (convInfo.channel === 'facebook' || convInfo.channel === 'instagram') {
-        const fbChannel = await resolveWorkspaceChannelForPublish(
-          sbCfg,
-          authUser.userId,
-          convInfo.workspaceId,
-          'facebook'
-        );
-        const pageId = fbChannel.externalId || env.META_PAGE_ID || '1435390822995576';
-        const sysToken = fbChannel.accessToken || env.META_IG_PUBLISH_TOKEN || '';
-        if (!pageId || !sysToken) {
-          return jsonResponse({ error: 'Canal de Meta (Facebook/Instagram) no configurado.' }, 400);
-        }
-        const pageToken = await fetchPageAccessToken(pageId, sysToken);
+      try {
+        if (convInfo.channel === 'whatsapp') {
+          if (!phoneId || !waToken) {
+            return jsonResponse({ error: 'WhatsApp Cloud API no configurado en el Worker' }, 500);
+          }
+          if (mediaUrl && (msgType === 'image' || msgType === 'audio' || msgType === 'document')) {
+            await sendWhatsAppMedia(phoneId, waToken, convInfo.waId, msgType, mediaUrl, rawText || attachmentName);
+          } else {
+            await sendWhatsAppText(phoneId, waToken, convInfo.waId, finalText);
+          }
+        } else if (convInfo.channel === 'facebook' || convInfo.channel === 'instagram') {
+          const fbChannel = await resolveWorkspaceChannelForPublish(
+            sbCfg,
+            authUser.userId,
+            convInfo.workspaceId,
+            'facebook'
+          );
+          const pageId =
+            convInfo.channel === 'instagram'
+              ? env.META_PAGE_ID || fbChannel.externalId || '1435390822995576'
+              : fbChannel.externalId || env.META_PAGE_ID || '1435390822995576';
+          const sysToken = env.META_IG_PUBLISH_TOKEN || fbChannel.accessToken || '';
+          if (!pageId || !sysToken) {
+            return jsonResponse({ error: 'Canal de Meta (Facebook/Instagram) no configurado.' }, 400);
+          }
+          const pageToken = await fetchPageAccessToken(pageId, sysToken);
 
-        const isExplicitDmThread = convInfo.threadKind === 'dm' && replyMode !== 'comment';
+          const hasNumericRecipient = /^\d+$/.test(convInfo.waId);
+          const isExplicitDmThread =
+            convInfo.threadKind === 'dm' && replyMode !== 'comment' && hasNumericRecipient;
 
-        if (isExplicitDmThread) {
-          await sendMetaSocialMessage({
-            pageId,
-            pageAccessToken: pageToken,
-            recipientId: convInfo.waId,
-            text: finalText,
-            msgType,
-            mediaUrl,
-          });
-        } else if (convInfo.channel === 'instagram' && replyMode === 'comment' && targetCommentId) {
-          // Responder explícitamente en la publicación mencionando @usuario
-          const commentToken = sysToken || pageToken;
-          const pubRes = await fetch(
-            `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ message: finalText }),
+          if (isExplicitDmThread) {
+            await sendMetaSocialMessage({
+              pageId,
+              pageAccessToken: pageToken,
+              recipientId: convInfo.waId,
+              text: finalText,
+              msgType,
+              mediaUrl,
+            });
+          } else if (convInfo.channel === 'instagram' && replyMode === 'comment' && targetCommentId) {
+            // Responder explícitamente en la publicación mencionando @usuario
+            const commentToken = sysToken || pageToken;
+            const pubRes = await fetch(
+              `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: finalText }),
+              }
+            );
+            if (!pubRes.ok) {
+              const errTxt = await pubRes.text();
+              throw new Error(`Error publicando respuesta en Instagram (${pubRes.status}): ${errTxt}`);
             }
-          );
-          if (!pubRes.ok) {
-            const errTxt = await pubRes.text();
-            throw new Error(`Error publicando respuesta en Instagram (${pubRes.status}): ${errTxt}`);
-          }
-        } else if (convInfo.channel === 'facebook' && replyMode === 'comment' && targetCommentId) {
-          // Responder directamente en el comentario de la publicación de Facebook
-          const pubRes = await fetch(
-            `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/comments?access_token=${encodeURIComponent(pageToken)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ message: finalText }),
+          } else if (convInfo.channel === 'facebook' && replyMode === 'comment' && targetCommentId) {
+            // Responder directamente en el comentario de la publicación de Facebook
+            const pubRes = await fetch(
+              `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/comments?access_token=${encodeURIComponent(pageToken)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: finalText }),
+              }
+            );
+            if (!pubRes.ok) {
+              const errTxt = await pubRes.text();
+              throw new Error(`Error publicando respuesta en Facebook (${pubRes.status}): ${errTxt}`);
             }
-          );
-          if (!pubRes.ok) {
-            const errTxt = await pubRes.text();
-            throw new Error(`Error publicando respuesta en Facebook (${pubRes.status}): ${errTxt}`);
-          }
-        } else if (
-          convInfo.channel === 'instagram' &&
-          (convInfo.waId.startsWith('ig_comment:') || targetCommentId)
-        ) {
-          // Private Reply por DM desde un hilo de comentario: NUNCA hacer fallback público
-          const cid = targetCommentId || convInfo.waId.slice('ig_comment:'.length);
-          await sendInstagramCommentReply({
-            commentId: cid,
-            pageId,
-            pageAccessToken: pageToken,
-            sysToken,
-            text: finalText,
-            allowPublicFallback: false,
-          });
-        } else if (
-          convInfo.channel === 'facebook' &&
-          targetCommentId &&
-          (convInfo.waId.startsWith('fb_') || convInfo.waId.startsWith('handle:'))
-        ) {
-          // Private Reply por Messenger desde un comentario de publicación de Facebook
-          const dmRes = await fetch(
-            `https://graph.facebook.com/v22.0/${encodeURIComponent(pageId)}/messages?access_token=${encodeURIComponent(pageToken)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                recipient: { comment_id: targetCommentId },
-                message: { text: finalText.slice(0, 2000) },
-              }),
+          } else if (
+            convInfo.channel === 'instagram' &&
+            (convInfo.waId.startsWith('ig_comment:') || targetCommentId)
+          ) {
+            // Private Reply por DM desde un hilo de comentario: NUNCA hacer fallback público
+            const cid = targetCommentId || convInfo.waId.slice('ig_comment:'.length);
+            await sendInstagramCommentReply({
+              commentId: cid,
+              pageId,
+              pageAccessToken: pageToken,
+              sysToken,
+              text: finalText,
+              allowPublicFallback: false,
+            });
+          } else if (
+            convInfo.channel === 'facebook' &&
+            targetCommentId &&
+            (convInfo.waId.startsWith('fb_') || convInfo.waId.startsWith('handle:'))
+          ) {
+            // Private Reply por Messenger desde un comentario de publicación de Facebook
+            const dmRes = await fetch(
+              `https://graph.facebook.com/v22.0/${encodeURIComponent(pageId)}/messages?access_token=${encodeURIComponent(pageToken)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  recipient: { comment_id: targetCommentId },
+                  message: { text: finalText.slice(0, 2000) },
+                }),
+              }
+            );
+            if (!dmRes.ok) {
+              const errTxt = await dmRes.text();
+              throw new Error(`Error enviando Private Reply por Messenger (${dmRes.status}): ${errTxt}`);
             }
-          );
-          if (!dmRes.ok) {
-            const errTxt = await dmRes.text();
-            throw new Error(`Error enviando Private Reply por Messenger (${dmRes.status}): ${errTxt}`);
+          } else if (hasNumericRecipient) {
+            await sendMetaSocialMessage({
+              pageId,
+              pageAccessToken: pageToken,
+              recipientId: convInfo.waId,
+              text: finalText,
+              msgType,
+              mediaUrl,
+            });
+          } else {
+            throw new Error(
+              `No se puede enviar DM directo a "${convInfo.waId}" porque Meta requiere un ID numérico de usuario o un comentario válido de la publicación.`
+            );
           }
-        } else {
-          await sendMetaSocialMessage({
-            pageId,
-            pageAccessToken: pageToken,
-            recipientId: convInfo.waId,
-            text: finalText,
-            msgType,
-            mediaUrl,
-          });
         }
+      } catch (sendErr) {
+        const msg = sendErr instanceof Error ? sendErr.message : 'Error enviando mensaje por canal';
+        return jsonResponse({ error: msg }, 400);
       }
 
       // Guardar en Supabase y pausar el bot automáticamente si respondió un agente humano
