@@ -102,12 +102,12 @@ export async function listChannelBotPolicies(
   try {
     const base = sbCfg.supabaseUrl.replace(/\/$/, '');
     const res = await fetch(
-      `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&select=channel,bot_execution_mode,bot_consent_updated_at`,
+      `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&select=type,bot_execution_mode,bot_consent_updated_at`,
       { headers: sbHeaders(sbCfg) }
     );
     if (!res.ok) return defaults;
     const rows = (await res.json()) as Array<{
-      channel?: string;
+      type?: string;
       bot_execution_mode?: ChannelBotExecutionMode;
       bot_consent_updated_at?: string | null;
     }>;
@@ -115,7 +115,7 @@ export async function listChannelBotPolicies(
     const byChannel = new Map<SocialChannelType, ChannelBotPolicyRow>();
     for (const d of defaults) byChannel.set(d.channel, d);
     for (const row of rows) {
-      const ch = row.channel as SocialChannelType | undefined;
+      const ch = row.type as SocialChannelType | undefined;
       if (!ch) continue;
       const mode: ChannelBotExecutionMode =
         row.bot_execution_mode === 'worker_only' ||
@@ -148,46 +148,63 @@ export async function upsertChannelBotPolicy(
   if (!sbCfg.supabaseUrl || !sbCfg.supabaseSecretKey) {
     throw new Error('Configuración de Supabase incompleta en el worker.');
   }
+  if (channel === 'web_widget') {
+    return mapModeToPolicy(channel, executionMode, grantedByUser ? new Date().toISOString() : null);
+  }
   const base = sbCfg.supabaseUrl.replace(/\/$/, '');
   const nowIso = new Date().toISOString();
   const h = sbHeaders(sbCfg);
 
   const checkRes = await fetch(
-    `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&channel=eq.${encodeURIComponent(channel)}&select=id`,
+    `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&type=eq.${encodeURIComponent(channel)}&select=id`,
     { headers: h }
   );
-  const existing = checkRes.ok ? ((await checkRes.json()) as Array<{ id: string }>) : [];
+  if (!checkRes.ok) {
+    const errText = await checkRes.text().catch(() => '');
+    throw new Error(`No se pudo consultar canal ${channel} (${checkRes.status}): ${errText}`);
+  }
+  const existing = (await checkRes.json()) as Array<{ id: string }>;
 
   if (existing.length > 0) {
     const patchRes = await fetch(
-      `${base}/rest/v1/connected_channels?id=eq.${encodeURIComponent(existing[0].id)}`,
+      `${base}/rest/v1/connected_channels?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&type=eq.${encodeURIComponent(channel)}`,
       {
         method: 'PATCH',
         headers: { ...h, Prefer: 'return=representation' },
         body: JSON.stringify({
           bot_execution_mode: executionMode,
+          bot_automation_enabled: executionMode !== 'worker_only',
           bot_consent_updated_at: grantedByUser ? nowIso : undefined,
+          updated_at: nowIso,
         }),
       }
     );
     if (!patchRes.ok) {
-      throw new Error(`No se pudo actualizar política de ${channel} (${patchRes.status})`);
+      const errText = await patchRes.text().catch(() => '');
+      throw new Error(`No se pudo actualizar política de ${channel} (${patchRes.status}): ${errText}`);
     }
   } else {
+    const defaultAccountName =
+      channel === 'whatsapp' ? 'WhatsApp Bot Worker (Kalixto)' : `${channel.toUpperCase()} Bot`;
+    const defaultHandle = channel === 'whatsapp' ? 'kalixto_whatsapp' : `${channel}_bot`;
     const insertRes = await fetch(`${base}/rest/v1/connected_channels`, {
       method: 'POST',
       headers: { ...h, Prefer: 'return=representation' },
       body: JSON.stringify({
         workspace_id: sbCfg.workspaceId,
-        channel,
-        account_name: `${channel.toUpperCase()} Bot`,
+        type: channel,
+        account_name: defaultAccountName,
+        handle: defaultHandle,
         status: 'connected',
         bot_execution_mode: executionMode,
+        bot_automation_enabled: executionMode !== 'worker_only',
         bot_consent_updated_at: grantedByUser ? nowIso : null,
+        updated_at: nowIso,
       }),
     });
     if (!insertRes.ok) {
-      throw new Error(`No se pudo crear política de ${channel} (${insertRes.status})`);
+      const errText = await insertRes.text().catch(() => '');
+      throw new Error(`No se pudo crear política de ${channel} (${insertRes.status}): ${errText}`);
     }
   }
 
