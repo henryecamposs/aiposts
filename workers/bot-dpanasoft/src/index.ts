@@ -12,7 +12,11 @@ import {
   syncPageMessageRequests,
   syncPageSocialInbox,
 } from './meta-social-messaging';
-import { replyToSocialPostComment, syncWorkspaceSocialPosts } from './social-posts-sync';
+import {
+  discoverFacebookPages,
+  replyToSocialPostComment,
+  syncWorkspaceSocialPosts,
+} from './social-posts-sync';
 import {
   mergeDuplicateInstagramConversations,
   resolveAuthorizedConversation,
@@ -252,6 +256,20 @@ export default {
             const errTxt = await pubRes.text();
             throw new Error(`Error publicando respuesta en Instagram (${pubRes.status}): ${errTxt}`);
           }
+        } else if (convInfo.channel === 'facebook' && replyMode === 'comment' && targetCommentId) {
+          // Responder directamente en el comentario de la publicación de Facebook
+          const pubRes = await fetch(
+            `https://graph.facebook.com/v22.0/${encodeURIComponent(targetCommentId)}/comments?access_token=${encodeURIComponent(pageToken)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: finalText }),
+            }
+          );
+          if (!pubRes.ok) {
+            const errTxt = await pubRes.text();
+            throw new Error(`Error publicando respuesta en Facebook (${pubRes.status}): ${errTxt}`);
+          }
         } else if (
           convInfo.channel === 'instagram' &&
           (convInfo.waId.startsWith('ig_comment:') || targetCommentId)
@@ -264,6 +282,27 @@ export default {
             sysToken,
             text: finalText,
           });
+        } else if (
+          convInfo.channel === 'facebook' &&
+          targetCommentId &&
+          (convInfo.waId.startsWith('fb_') || convInfo.waId.startsWith('handle:'))
+        ) {
+          // Private Reply por Messenger desde un comentario de publicación de Facebook
+          const dmRes = await fetch(
+            `https://graph.facebook.com/v22.0/${encodeURIComponent(pageId)}/messages?access_token=${encodeURIComponent(pageToken)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                recipient: { comment_id: targetCommentId },
+                message: { text: finalText.slice(0, 2000) },
+              }),
+            }
+          );
+          if (!dmRes.ok) {
+            const errTxt = await dmRes.text();
+            throw new Error(`Error enviando Private Reply por Messenger (${dmRes.status}): ${errTxt}`);
+          }
         } else {
           await sendMetaSocialMessage({
             pageId,
@@ -510,9 +549,32 @@ export default {
         pageAccessToken: pageToken,
         sysToken,
       });
-      const [messenger, messengerReq, instagram, instagramReq, igComments] = await Promise.all([
-        syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
-        syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'messenger' }),
+      const fbPages = await discoverFacebookPages(sysToken, pageId, pageToken);
+      const messengerResults = await Promise.all(
+        fbPages.map(async (p) => {
+          const [inboxRes, reqRes] = await Promise.all([
+            syncPageSocialInbox({
+              pageId: p.id,
+              igUserId,
+              pageAccessToken: p.accessToken,
+              sbCfg: scopedCfg,
+              platform: 'messenger',
+            }),
+            syncPageMessageRequests({
+              pageId: p.id,
+              igUserId,
+              pageAccessToken: p.accessToken,
+              sbCfg: scopedCfg,
+              platform: 'messenger',
+            }),
+          ]);
+          return {
+            syncedConversations: inboxRes.syncedConversations + reqRes.syncedConversations,
+            syncedMessages: inboxRes.syncedMessages + reqRes.syncedMessages,
+          };
+        })
+      );
+      const [instagram, instagramReq, igComments] = await Promise.all([
         syncPageSocialInbox({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
         syncPageMessageRequests({ pageId, igUserId, pageAccessToken: pageToken, sbCfg: scopedCfg, platform: 'instagram' }),
         syncInstagramComments({
@@ -526,8 +588,8 @@ export default {
       return jsonResponse({
         ok: true,
         messenger: {
-          syncedConversations: messenger.syncedConversations + messengerReq.syncedConversations,
-          syncedMessages: messenger.syncedMessages + messengerReq.syncedMessages,
+          syncedConversations: messengerResults.reduce((acc, r) => acc + r.syncedConversations, 0),
+          syncedMessages: messengerResults.reduce((acc, r) => acc + r.syncedMessages, 0),
         },
         instagram: {
           syncedConversations:
@@ -535,7 +597,11 @@ export default {
           syncedMessages: instagram.syncedMessages + instagramReq.syncedMessages + igComments.syncedMessages,
           comments: igComments,
         },
-        posts: { instagram: syncedPosts.instagram, facebook: syncedPosts.facebook },
+        posts: {
+          instagram: syncedPosts.instagram,
+          facebook: syncedPosts.facebook,
+          facebookPages: syncedPosts.facebookPages,
+        },
       });
     }
 
@@ -568,7 +634,12 @@ export default {
         pageAccessToken: pageToken,
         sysToken,
       });
-      return jsonResponse({ ok: true, instagram: result.instagram, facebook: result.facebook });
+      return jsonResponse({
+        ok: true,
+        instagram: result.instagram,
+        facebook: result.facebook,
+        facebookPages: result.facebookPages,
+      });
     }
 
     // 5e. CRM AIPosts -> Responder directamente en comentario de publicación (con @mención) o al DM desde el Modal
@@ -600,17 +671,22 @@ export default {
       ]);
       if (!fbCh.authorized) return jsonResponse({ error: 'Sin permisos sobre este workspace.' }, 403);
 
-      // Consultar plataforma y autor desde social_posts / social_post_comments
+      // Consultar plataforma, external_post_id y autor desde social_posts / social_post_comments
       let platform: 'instagram' | 'facebook' = 'instagram';
+      let externalPostId = '';
       let authorExternalId: string | undefined;
       if (sbCfg.supabaseUrl && sbCfg.supabaseSecretKey) {
         const base = sbCfg.supabaseUrl.replace(/\/$/, '');
         const pRes = await fetch(
-          `${base}/rest/v1/social_posts?id=eq.${encodeURIComponent(socialPostId)}&select=platform`,
+          `${base}/rest/v1/social_posts?id=eq.${encodeURIComponent(socialPostId)}&select=platform,external_post_id`,
           { headers: { apikey: sbCfg.supabaseSecretKey } }
         );
-        const pRows = (await pRes.json().catch(() => [])) as Array<{ platform?: string }>;
+        const pRows = (await pRes.json().catch(() => [])) as Array<{
+          platform?: string;
+          external_post_id?: string;
+        }>;
         if (pRows[0]?.platform === 'facebook') platform = 'facebook';
+        if (pRows[0]?.external_post_id) externalPostId = pRows[0].external_post_id;
 
         const cRes = await fetch(
           `${base}/rest/v1/social_post_comments?external_comment_id=eq.${encodeURIComponent(commentId)}&select=author_external_id`,
@@ -620,7 +696,11 @@ export default {
         if (cRows[0]?.author_external_id) authorExternalId = cRows[0].author_external_id;
       }
 
-      const pageId = fbCh.externalId || env.META_PAGE_ID || '1435390822995576';
+      const derivedFbPageId =
+        platform === 'facebook' && externalPostId.includes('_')
+          ? externalPostId.split('_')[0]
+          : undefined;
+      const pageId = derivedFbPageId || fbCh.externalId || env.META_PAGE_ID || '1435390822995576';
       const sysToken = fbCh.accessToken || igCh.accessToken || env.META_IG_PUBLISH_TOKEN || '';
       const pageToken = await fetchPageAccessToken(pageId, sysToken);
 

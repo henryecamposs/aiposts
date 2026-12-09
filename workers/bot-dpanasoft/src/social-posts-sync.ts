@@ -4,8 +4,96 @@
 import {
   syncContactAndConversation,
   syncMessageRowToSupabase,
+  syncMessagesBatchToSupabase,
   type SupabaseBridgeConfig,
 } from './supabase-sync';
+
+export interface DiscoveredFacebookPage {
+  id: string;
+  name: string;
+  accessToken: string;
+  igUserId?: string;
+}
+
+export interface FacebookSyncPageReport {
+  id: string;
+  name: string;
+  postsCount: number;
+  commentsCount: number;
+  error?: string;
+}
+
+export async function discoverFacebookPages(
+  sysToken: string,
+  fallbackPageId?: string,
+  fallbackPageToken?: string
+): Promise<DiscoveredFacebookPage[]> {
+  const pagesMap = new Map<string, DiscoveredFacebookPage>();
+
+  if (sysToken) {
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=50&access_token=${encodeURIComponent(sysToken)}`
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          data?: Array<{
+            id?: string;
+            name?: string;
+            access_token?: string;
+            instagram_business_account?: { id?: string; username?: string };
+          }>;
+        };
+        for (const p of json.data ?? []) {
+          const id = String(p.id ?? '').trim();
+          if (!id) continue;
+          pagesMap.set(id, {
+            id,
+            name: String(p.name || `Página ${id}`).trim(),
+            accessToken: String(p.access_token || sysToken).trim(),
+            igUserId: p.instagram_business_account?.id
+              ? String(p.instagram_business_account.id).trim()
+              : undefined,
+          });
+        }
+      }
+    } catch {
+      // Continuar con fallbackPageId
+    }
+  }
+
+  if (fallbackPageId && !pagesMap.has(fallbackPageId)) {
+    let resolvedName = `Página ${fallbackPageId}`;
+    let resolvedToken = fallbackPageToken || sysToken;
+    if (sysToken) {
+      try {
+        const pageRes = await fetch(
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(fallbackPageId)}?fields=id,name,access_token&access_token=${encodeURIComponent(sysToken)}`
+        );
+        if (pageRes.ok) {
+          const pJson = (await pageRes.json()) as {
+            id?: string;
+            name?: string;
+            access_token?: string;
+          };
+          if (pJson.name) resolvedName = pJson.name;
+          if (pJson.access_token) resolvedToken = pJson.access_token;
+        }
+      } catch {
+        // Mantener valores fallback
+      }
+    }
+    if (resolvedToken) {
+      pagesMap.set(fallbackPageId, {
+        id: fallbackPageId,
+        name: resolvedName,
+        accessToken: resolvedToken,
+      });
+    }
+  }
+
+  return Array.from(pagesMap.values());
+}
 
 function sbHeaders(secretKey: string, extra?: Record<string, string>): Record<string, string> {
   return {
@@ -82,9 +170,10 @@ export async function syncWorkspaceSocialPosts(params: {
   instagram: number;
   facebook: number;
   postIdByExternal: Record<string, string>;
+  facebookPages: FacebookSyncPageReport[];
 }> {
   if (!params.sbCfg.supabaseUrl || !params.sbCfg.supabaseSecretKey) {
-    return { instagram: 0, facebook: 0, postIdByExternal: {} };
+    return { instagram: 0, facebook: 0, postIdByExternal: {}, facebookPages: [] };
   }
   const base = params.sbCfg.supabaseUrl.replace(/\/$/, '');
   const nowIso = new Date().toISOString();
@@ -93,9 +182,24 @@ export async function syncWorkspaceSocialPosts(params: {
     string,
     Array<Omit<UpsertSocialCommentPayload, 'social_post_id'>>
   > = {};
+  const fbCommentThreadsToMirror: Array<{
+    pageId: string;
+    pageName: string;
+    extPostId: string;
+    commentId: string;
+    authorId?: string;
+    authorName: string;
+    messages: Array<{
+      senderType: 'contact' | 'agent';
+      text: string;
+      externalMessageId: string;
+      sentAtIso: string;
+    }>;
+  }> = [];
 
   let igCount = 0;
   let fbCount = 0;
+  const facebookPages: FacebookSyncPageReport[] = [];
 
   // 1. Sincronizar publicaciones y comentarios de Instagram
   if (params.igUserId && params.sysToken) {
@@ -205,13 +309,42 @@ export async function syncWorkspaceSocialPosts(params: {
     }
   }
 
-  // 2. Sincronizar publicaciones de Facebook Page
-  if (params.pageId && params.pageAccessToken) {
-    const fbUrl =
-      `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/posts` +
-      `?fields=id,message,created_time,permalink_url,full_picture,shares,reactions.summary(true),comments.limit(25){id,message,created_time,from,comments.limit(10){id,message,created_time,from}}` +
-      `&limit=20&access_token=${encodeURIComponent(params.pageAccessToken)}`;
-    const fbRes = await fetch(fbUrl).catch(() => null);
+  // 2. Descubrir y sincronizar publicaciones de TODAS las páginas de Facebook conectadas
+  const discoveredPages = await discoverFacebookPages(
+    params.sysToken,
+    params.pageId,
+    params.pageAccessToken
+  );
+
+  for (const page of discoveredPages) {
+    let pagePostsCount = 0;
+    let pageCommentsCount = 0;
+    let pageError: string | undefined;
+
+    const fullFields =
+      'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(true),comments.limit(25){id,message,created_time,from,comments.limit(10){id,message,created_time,from}}';
+    const basicFields =
+      'id,message,created_time,permalink_url,full_picture,comments.limit(25){id,message,created_time,from}';
+
+    let fbRes = await fetch(
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(page.id)}/posts?fields=${encodeURIComponent(fullFields)}&limit=20&access_token=${encodeURIComponent(page.accessToken)}`
+    ).catch(() => null);
+
+    if (fbRes && !fbRes.ok) {
+      // Respaldo con campos básicos si la app no tiene alguno de los subcampos avanzados
+      const fallbackRes = await fetch(
+        `https://graph.facebook.com/v22.0/${encodeURIComponent(page.id)}/posts?fields=${encodeURIComponent(basicFields)}&limit=20&access_token=${encodeURIComponent(page.accessToken)}`
+      ).catch(() => null);
+      if (fallbackRes?.ok) {
+        fbRes = fallbackRes;
+      } else {
+        const errTxt = await (fallbackRes ?? fbRes).text().catch(() => '');
+        pageError = `HTTP ${(fallbackRes ?? fbRes).status}: ${errTxt.slice(0, 260)}`;
+      }
+    } else if (!fbRes) {
+      pageError = 'Error de red consultando Graph API para la página';
+    }
+
     if (fbRes?.ok) {
       const fbJson = (await fbRes.json()) as {
         data?: Array<{
@@ -245,40 +378,79 @@ export async function syncWorkspaceSocialPosts(params: {
         const extId = String(p.id ?? '').trim();
         if (!extId) continue;
         fbCount += 1;
+        pagePostsCount += 1;
 
         const flatComments: Array<Omit<UpsertSocialCommentPayload, 'social_post_id'>> = [];
         let lastCommentIso: string | null = null;
         for (const c of p.comments?.data ?? []) {
           const cid = String(c.id ?? '').trim();
           const ctext = String(c.message ?? '').trim();
-          const cname = String(c.from?.name || 'facebook_user').trim();
+          const cname = String(c.from?.name || 'Usuario Facebook').trim();
           const ctime = c.created_time ? new Date(c.created_time).toISOString() : nowIso;
           if (!cid || !ctext) continue;
+          const isOwnRoot = c.from?.id === page.id;
           if (!lastCommentIso || ctime > lastCommentIso) lastCommentIso = ctime;
+          pageCommentsCount += 1;
           flatComments.push({
             workspace_id: params.sbCfg.workspaceId,
             external_comment_id: cid,
             author_external_id: c.from?.id ? String(c.from.id) : null,
             author_username: cname,
-            is_own_reply: c.from?.id === params.pageId,
+            is_own_reply: isOwnRoot,
             text: ctext,
             commented_at: ctime,
           });
+
+          const threadMsgs: Array<{
+            senderType: 'contact' | 'agent';
+            text: string;
+            externalMessageId: string;
+            sentAtIso: string;
+          }> = [
+            {
+              senderType: isOwnRoot ? 'agent' : 'contact',
+              text: ctext,
+              externalMessageId: `meta:fb_comment:${cid}`,
+              sentAtIso: ctime,
+            },
+          ];
+
           for (const r of c.comments?.data ?? []) {
             const rid = String(r.id ?? '').trim();
             const rtext = String(r.message ?? '').trim();
-            const rname = String(r.from?.name || 'Página').trim();
+            const rname = String(r.from?.name || page.name).trim();
             const rtime = r.created_time ? new Date(r.created_time).toISOString() : ctime;
             if (!rid || !rtext) continue;
+            const isOwnReply = r.from?.id === page.id;
             if (!lastCommentIso || rtime > lastCommentIso) lastCommentIso = rtime;
+            pageCommentsCount += 1;
             flatComments.push({
               workspace_id: params.sbCfg.workspaceId,
               external_comment_id: rid,
               author_external_id: r.from?.id ? String(r.from.id) : null,
               author_username: rname,
-              is_own_reply: r.from?.id === params.pageId,
+              is_own_reply: isOwnReply,
               text: rtext,
               commented_at: rtime,
+            });
+            threadMsgs.push({
+              senderType: isOwnReply ? 'agent' : 'contact',
+              text: rtext,
+              externalMessageId: `meta:fb_reply:${rid}`,
+              sentAtIso: rtime,
+            });
+          }
+
+          if (!isOwnRoot) {
+            threadMsgs.sort((a, b) => a.sentAtIso.localeCompare(b.sentAtIso));
+            fbCommentThreadsToMirror.push({
+              pageId: page.id,
+              pageName: page.name,
+              extPostId: extId,
+              commentId: cid,
+              authorId: c.from?.id ? String(c.from.id) : undefined,
+              authorName: cname,
+              messages: threadMsgs,
             });
           }
         }
@@ -304,6 +476,14 @@ export async function syncWorkspaceSocialPosts(params: {
         });
       }
     }
+
+    facebookPages.push({
+      id: page.id,
+      name: page.name,
+      postsCount: pagePostsCount,
+      commentsCount: pageCommentsCount,
+      ...(pageError ? { error: pageError } : {}),
+    });
   }
 
   const postIdByExternal: Record<string, string> = {};
@@ -347,7 +527,45 @@ export async function syncWorkspaceSocialPosts(params: {
     }
   }
 
-  return { instagram: igCount, facebook: fbCount, postIdByExternal };
+  // Espejar comentarios de publicaciones de Facebook en Mensajes (Inbox) para responder por Messenger o en el post
+  for (const thread of fbCommentThreadsToMirror) {
+    const latest = thread.messages[thread.messages.length - 1];
+    if (!latest) continue;
+    const waId = thread.authorId
+      ? thread.authorId
+      : thread.authorName !== 'Usuario Facebook'
+        ? `fb_handle:${thread.authorName.toLowerCase()}`
+        : `fb_comment:${thread.commentId}`;
+    const convState = await syncContactAndConversation(params.sbCfg, {
+      channel: 'facebook',
+      waId,
+      name: thread.authorName,
+      phone: thread.pageName,
+      lastPreview: `💬 ${latest.text}`,
+      lastMessageAtIso: latest.sentAtIso,
+      incrementUnread: false,
+      tagToAdd: 'Facebook',
+    });
+    if (!convState) continue;
+    const mappedPostId = postIdByExternal[thread.extPostId];
+    await syncMessagesBatchToSupabase(
+      params.sbCfg,
+      thread.messages.map((m) => ({
+        conversationId: convState.conversationId,
+        senderType: m.senderType,
+        text: m.text,
+        msgType: 'text',
+        sourceType: 'post_comment',
+        sourcePostId: mappedPostId,
+        sourceExternalPostId: thread.extPostId,
+        sourceExternalCommentId: thread.commentId,
+        externalMessageId: m.externalMessageId,
+        sentAtIso: m.sentAtIso,
+      }))
+    );
+  }
+
+  return { instagram: igCount, facebook: fbCount, postIdByExternal, facebookPages };
 }
 
 export async function replyToSocialPostComment(params: {

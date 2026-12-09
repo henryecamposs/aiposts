@@ -60,6 +60,9 @@ export const PublicationsModule: React.FC = () => {
     target: 'comment' | 'dm';
   } | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [fbPagesReport, setFbPagesReport] = useState<
+    Array<{ id: string; name: string; postsCount: number; commentsCount: number; error?: string }>
+  >([]);
 
   const { data: posts = [], isLoading } = useSocialPostsQuery('all');
   const syncPosts = useSyncSocialPostsMutation();
@@ -68,7 +71,11 @@ export const PublicationsModule: React.FC = () => {
   // Sincronización automática inicial cuando está en vivo
   useEffect(() => {
     if (dataSource !== 'supabase' || !activeWorkspaceId) return;
-    syncPosts.mutate();
+    syncPosts.mutate(undefined, {
+      onSuccess: (r) => {
+        if (r.facebookPages) setFbPagesReport(r.facebookPages);
+      },
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkspaceId, dataSource]);
 
@@ -183,8 +190,10 @@ export const PublicationsModule: React.FC = () => {
             disabled={syncPosts.isPending}
             onClick={() =>
               syncPosts.mutate(undefined, {
-                onSuccess: (r) =>
-                  toast.success(`Sincronizadas ${r.instagram} IG y ${r.facebook} FB publicaciones.`),
+                onSuccess: (r) => {
+                  if (r.facebookPages) setFbPagesReport(r.facebookPages);
+                  toast.success(`Sincronizadas ${r.instagram} IG y ${r.facebook} FB publicaciones.`);
+                },
                 onError: (err) =>
                   toast.error(err instanceof Error ? err.message : 'Error sincronizando publicaciones.'),
               })
@@ -234,6 +243,28 @@ export const PublicationsModule: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {analyticsTab === 'facebook' && fbPagesReport.length > 0 && (
+          <div className="p-3 rounded-xl bg-background border border-border space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              Páginas de Facebook detectadas ({fbPagesReport.length})
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {fbPagesReport.map((fp) => (
+                <div
+                  key={fp.id}
+                  className="text-xs px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center gap-2"
+                >
+                  <span className="font-semibold text-foreground">{fp.name}</span>
+                  <span className="text-[10px] text-muted-foreground">({fp.id})</span>
+                  <Badge tone={fp.error ? 'danger' : fp.postsCount > 0 ? 'lime' : 'neutral'}>
+                    {fp.error ? fp.error : `${fp.postsCount} posts · ${fp.commentsCount} coments.`}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Barra de Búsqueda y Ordenamiento */}

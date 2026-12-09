@@ -186,7 +186,17 @@ export interface IDataProvider {
     workspaceId: string,
     platform?: 'instagram' | 'facebook' | 'all'
   ): Promise<SocialPostItem[]>;
-  syncSocialPosts(workspaceId: string): Promise<{ instagram: number; facebook: number }>;
+  syncSocialPosts(workspaceId: string): Promise<{
+    instagram: number;
+    facebook: number;
+    facebookPages?: Array<{
+      id: string;
+      name: string;
+      postsCount: number;
+      commentsCount: number;
+      error?: string;
+    }>;
+  }>;
   replyPostComment(input: ReplyPostCommentInput): Promise<void>;
   subscribeToSocialPostsChanges(workspaceId: string, onChange: () => void): () => void;
 
@@ -1091,8 +1101,18 @@ export class MockDataProvider implements IDataProvider {
     );
   }
 
-  async syncSocialPosts(): Promise<{ instagram: number; facebook: number }> {
-    return { instagram: 0, facebook: 0 };
+  async syncSocialPosts(): Promise<{
+    instagram: number;
+    facebook: number;
+    facebookPages?: Array<{
+      id: string;
+      name: string;
+      postsCount: number;
+      commentsCount: number;
+      error?: string;
+    }>;
+  }> {
+    return { instagram: 0, facebook: 0, facebookPages: [] };
   }
 
   async replyPostComment(input: ReplyPostCommentInput): Promise<void> {
@@ -3166,7 +3186,17 @@ export class SupabaseDataProvider implements IDataProvider {
     });
   }
 
-  async syncSocialPosts(workspaceId: string): Promise<{ instagram: number; facebook: number }> {
+  async syncSocialPosts(workspaceId: string): Promise<{
+    instagram: number;
+    facebook: number;
+    facebookPages?: Array<{
+      id: string;
+      name: string;
+      postsCount: number;
+      commentsCount: number;
+      error?: string;
+    }>;
+  }> {
     if (!isValidUuid(workspaceId) || !this.client || !this.botWorkerUrl) {
       return { instagram: 0, facebook: 0 };
     }
@@ -3186,10 +3216,18 @@ export class SupabaseDataProvider implements IDataProvider {
       const json = (await resp.json().catch(() => ({}))) as {
         instagram?: number;
         facebook?: number;
+        facebookPages?: Array<{
+          id: string;
+          name: string;
+          postsCount: number;
+          commentsCount: number;
+          error?: string;
+        }>;
       };
       return {
         instagram: Number(json.instagram ?? 0),
         facebook: Number(json.facebook ?? 0),
+        facebookPages: Array.isArray(json.facebookPages) ? json.facebookPages : undefined,
       };
     } catch {
       return { instagram: 0, facebook: 0 };
