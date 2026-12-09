@@ -1260,6 +1260,7 @@ async function handleSocialMessagingWebhook(
                   sysToken,
                   text: replyText,
                   allowPublicFallback: true,
+                  preferPublicReply: !flowRes.autoPublicCommentReply,
                 }).catch(() => null);
                 if (sent) {
                   handledByFlow = true;
@@ -1297,6 +1298,7 @@ async function handleSocialMessagingWebhook(
                 sysToken,
                 text: aiReply,
                 allowPublicFallback: true,
+                preferPublicReply: true,
               }).catch(() => null);
               if (sent) {
                 await syncMessageRowToSupabase(sbCfg, {

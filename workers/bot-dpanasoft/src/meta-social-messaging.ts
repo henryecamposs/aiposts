@@ -92,8 +92,34 @@ export async function sendInstagramCommentReply(params: {
   sysToken?: string;
   text: string;
   allowPublicFallback?: boolean;
+  preferPublicReply?: boolean;
 }): Promise<{ mode: 'private_reply' | 'public_reply'; externalId?: string }> {
-  // Intentar primero Private Reply DM al autor del comentario (ventana de 7 días en Instagram Graph API)
+  const tryPublicReply = async (): Promise<{ ok: boolean; externalId?: string; status?: number; errText?: string }> => {
+    const commentToken = params.sysToken || params.pageAccessToken;
+    const pubRes = await fetch(
+      `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: params.text }),
+      }
+    );
+    if (pubRes.ok) {
+      const pubData = (await pubRes.json().catch(() => ({}))) as { id?: string };
+      return { ok: true, externalId: pubData.id };
+    }
+    const errText = await pubRes.text().catch(() => '');
+    return { ok: false, status: pubRes.status, errText };
+  };
+
+  if (params.preferPublicReply) {
+    const pub = await tryPublicReply();
+    if (pub.ok) {
+      return { mode: 'public_reply', externalId: pub.externalId };
+    }
+  }
+
+  // Intentar Private Reply DM al autor del comentario (ventana de 7 días en Instagram Graph API)
   const dmRes = await fetch(
     `https://graph.facebook.com/v22.0/${encodeURIComponent(params.pageId)}/messages?access_token=${encodeURIComponent(params.pageAccessToken)}`,
     {
@@ -121,21 +147,11 @@ export async function sendInstagramCommentReply(params: {
   }
 
   // Respaldo (solo si allowPublicFallback=true): responder públicamente debajo del comentario de Instagram
-  const commentToken = params.sysToken || params.pageAccessToken;
-  const pubRes = await fetch(
-    `https://graph.facebook.com/v22.0/${encodeURIComponent(params.commentId)}/replies?access_token=${encodeURIComponent(commentToken)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: params.text }),
-    }
-  );
-  if (!pubRes.ok) {
-    const errText = await pubRes.text();
-    throw new Error(`Instagram Comment Reply error ${pubRes.status}: ${errText}`);
+  const pubFallback = await tryPublicReply();
+  if (!pubFallback.ok) {
+    throw new Error(`Instagram Comment Reply error ${pubFallback.status}: ${pubFallback.errText ?? ''}`);
   }
-  const pubData = (await pubRes.json().catch(() => ({}))) as { id?: string };
-  return { mode: 'public_reply', externalId: pubData.id };
+  return { mode: 'public_reply', externalId: pubFallback.externalId };
 }
 
 export async function syncInstagramComments(params: {
