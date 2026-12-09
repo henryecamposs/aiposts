@@ -504,8 +504,9 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         {filtered.map((conv) => {
           const selected = conv.id === activeConv?.id;
           const isUnread = conv.unreadCount > 0;
-          const isPostThread =
-            conv.threadKind === 'post_comment' || conv.lastMessagePreview.startsWith('💬');
+          const isPostThread = conv.threadKind
+            ? conv.threadKind === 'post_comment'
+            : conv.lastMessagePreview.startsWith('💬');
           return (
             <button
               key={conv.id}
