@@ -142,6 +142,105 @@ export async function upsertWorkspaceAiSettings(
   return maskWorkspaceAiSettings(rows[0] ?? (upsertBody as WorkspaceAiSettingsRow));
 }
 
+function normalizeRagText(input: string): string {
+  return String(input || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export async function fetchWorkspaceRagContext(
+  sbCfg: SupabaseBridgeConfig,
+  queryText: string
+): Promise<string> {
+  if (!sbCfg.supabaseUrl || !sbCfg.supabaseSecretKey) return '';
+  const base = sbCfg.supabaseUrl.replace(/\/$/, '');
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/rag_documents?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&is_active=eq.true&select=title,category,keywords,content&limit=30`,
+      {
+        headers: {
+          apikey: sbCfg.supabaseSecretKey,
+          Authorization: `Bearer ${sbCfg.supabaseSecretKey}`,
+        },
+      }
+    );
+    if (!res.ok) return '';
+    const docs = (await res.json().catch(() => [])) as Array<{
+      title?: string;
+      category?: string;
+      keywords?: string[];
+      content?: string;
+    }>;
+    if (!Array.isArray(docs) || docs.length === 0) return '';
+
+    const qTokens = normalizeRagText(queryText)
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 2);
+
+    const scored = docs.map((d, idx) => {
+      const hay = normalizeRagText(`${d.title ?? ''} ${(d.keywords ?? []).join(' ')} ${d.content ?? ''}`);
+      let score = 0;
+      for (const tok of qTokens) {
+        if ((d.keywords ?? []).some((k) => normalizeRagText(k).includes(tok))) score += 4;
+        if (normalizeRagText(d.title ?? '').includes(tok)) score += 3;
+        if (hay.includes(tok)) score += 1;
+      }
+      if (d.category === 'company' || d.category === 'apps') score += 0.5;
+      return { doc: d, score, idx };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    const selected: string[] = [];
+    let totalLen = 0;
+    for (const item of scored) {
+      const block = `- [${item.doc.title ?? 'Info'}]: ${String(item.doc.content ?? '').trim()}`;
+      if (totalLen + block.length > 3200 && selected.length >= 2) break;
+      selected.push(block);
+      totalLen += block.length;
+    }
+    return selected.join('\n');
+  } catch {
+    return '';
+  }
+}
+
+export async function fetchWorkspaceCatalogSummary(
+  sbCfg: SupabaseBridgeConfig
+): Promise<string> {
+  if (!sbCfg.supabaseUrl || !sbCfg.supabaseSecretKey) return '';
+  const base = sbCfg.supabaseUrl.replace(/\/$/, '');
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/store_products?workspace_id=eq.${encodeURIComponent(sbCfg.workspaceId)}&active=eq.true&order=position.asc&limit=8&select=name,price_usd,stock,category,description`,
+      {
+        headers: {
+          apikey: sbCfg.supabaseSecretKey,
+          Authorization: `Bearer ${sbCfg.supabaseSecretKey}`,
+        },
+      }
+    );
+    if (!res.ok) return '';
+    const items = (await res.json().catch(() => [])) as Array<{
+      name?: string;
+      price_usd?: number;
+      stock?: number;
+      category?: string;
+      description?: string;
+    }>;
+    if (!Array.isArray(items) || items.length === 0) return '';
+    return items
+      .map(
+        (p) =>
+          `- ${p.name} ($${Number(p.price_usd ?? 0).toFixed(2)} USD | ${p.category ?? 'General'} | Stock: ${p.stock ?? 0}): ${p.description ?? ''}`
+      )
+      .join('\n');
+  } catch {
+    return '';
+  }
+}
+
 export async function generateChannelAiReply(params: {
   sbCfg: SupabaseBridgeConfig;
   channel: 'whatsapp' | 'instagram' | 'facebook';
@@ -157,15 +256,30 @@ export async function generateChannelAiReply(params: {
   const settings = await fetchWorkspaceAiSettings(params.sbCfg);
   if (!params.ignoreAutoReplyFlag && !settings.auto_reply_enabled) return null;
 
+  const [ragContext, catalogSummary] = await Promise.all([
+    fetchWorkspaceRagContext(params.sbCfg, params.incomingText),
+    fetchWorkspaceCatalogSummary(params.sbCfg),
+  ]);
+
   const channelPrompt = settings.channel_prompts?.[params.channel]?.trim();
   const baseChannelPrompt = channelPrompt || settings.generic_system_prompt || DEFAULT_GENERIC_PROMPT;
   const nodePrompt = params.nodeSystemInstruction?.trim() || '';
-  const systemPrompt =
+  const basePrompt =
     params.useChannelConfig === false && nodePrompt
       ? nodePrompt
       : nodePrompt && !nodePrompt.includes('Eres el asesor oficial de {{negocio.nombre}}')
         ? `${baseChannelPrompt}\n\nInstrucciones adicionales del flujo:\n${nodePrompt}`
         : baseChannelPrompt;
+
+  const knowledgeBlocks = [
+    ragContext ? `\n\n[BASE DE CONOCIMIENTO RAG DE LA EMPRESA]:\n${ragContext}` : '',
+    catalogSummary ? `\n\n[CATÁLOGO OFICIAL DE PRODUCTOS Y PRECIOS]:\n${catalogSummary}` : '',
+    ragContext || catalogSummary
+      ? '\n\nREGLA ESTRICTA: Responde usando EXCLUSIVAMENTE la Base de Conocimiento RAG y el Catálogo Oficial indicados arriba. No inventes marcas ni productos genéricos externos. Sé claro, cordial y conciso (máximo 130 palabras).'
+      : '',
+  ].join('');
+
+  const systemPrompt = `${basePrompt}${knowledgeBlocks}`;
   const temp = typeof params.temperatureOverride === 'number' ? params.temperatureOverride : 0.4;
 
   // Cargar últimos 8 mensajes del hilo en Supabase para contexto

@@ -844,6 +844,74 @@ export default {
       }
     }
 
+    // 5h. CRM AIPosts -> Base de Conocimiento RAG por Workspace
+    if (url.pathname === '/api/crm/rag-documents' && (request.method === 'GET' || request.method === 'POST' || request.method === 'DELETE')) {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+      const workspaceId = String(url.searchParams.get('workspace_id') || sbCfg.workspaceId).trim();
+      const base = sbCfg.supabaseUrl?.replace(/\/$/, '') || '';
+      const sbKey = sbCfg.supabaseSecretKey || '';
+      if (!base || !sbKey) return jsonResponse({ error: 'Supabase no configurado' }, 500);
+      const sbHdrs = {
+        apikey: sbKey,
+        Authorization: `Bearer ${sbKey}`,
+        'Content-Type': 'application/json',
+      };
+
+      if (request.method === 'GET') {
+        const res = await fetch(
+          `${base}/rest/v1/rag_documents?workspace_id=eq.${encodeURIComponent(workspaceId)}&order=updated_at.desc`,
+          { headers: sbHdrs }
+        );
+        const docs = res.ok ? await res.json().catch(() => []) : [];
+        return jsonResponse({ ok: true, documents: docs });
+      }
+
+      if (request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          title?: string;
+          category?: string;
+          source_url?: string;
+          keywords?: string[];
+          content?: string;
+          is_active?: boolean;
+        };
+        if (!body.title?.trim() || !body.content?.trim()) {
+          return jsonResponse({ error: 'title y content son obligatorios' }, 400);
+        }
+        const res = await fetch(`${base}/rest/v1/rag_documents?on_conflict=workspace_id,title`, {
+          method: 'POST',
+          headers: { ...sbHdrs, Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify({
+            workspace_id: workspaceId,
+            title: body.title.trim(),
+            category: body.category?.trim() || 'apps',
+            source_url: body.source_url?.trim() || null,
+            keywords: Array.isArray(body.keywords) ? body.keywords : [],
+            content: body.content.trim(),
+            is_active: body.is_active !== false,
+            updated_at: new Date().toISOString(),
+          }),
+        });
+        if (!res.ok) {
+          return jsonResponse({ error: await res.text() }, 400);
+        }
+        const inserted = (await res.json().catch(() => [])) as unknown[];
+        return jsonResponse({ ok: true, document: inserted[0] ?? null });
+      }
+
+      if (request.method === 'DELETE') {
+        const docId = String(url.searchParams.get('id') || '').trim();
+        if (!docId) return jsonResponse({ error: 'id requerido' }, 400);
+        await fetch(
+          `${base}/rest/v1/rag_documents?id=eq.${encodeURIComponent(docId)}&workspace_id=eq.${encodeURIComponent(workspaceId)}`,
+          { method: 'DELETE', headers: sbHdrs }
+        );
+        return jsonResponse({ ok: true });
+      }
+    }
+
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
     if (request.method === 'POST' && url.pathname === '/api/crm/backfill-d1') {
       const pin = request.headers.get('x-admin-pin') ?? '';
