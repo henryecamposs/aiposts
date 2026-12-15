@@ -18,7 +18,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Paperclip,
-  Phone,
   MapPin,
   Plus,
   Search,
@@ -131,6 +130,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
   const [recordingAudio, setRecordingAudio] = useState(false);
   const [replyMode, setReplyMode] = useState<'dm' | 'comment'>('dm');
   const [targetCommentId, setTargetCommentId] = useState<string | undefined>(undefined);
+  const [pendingImage, setPendingImage] = useState<{ file: File; previewUrl: string } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -267,6 +267,32 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
   const handleSend = async (customText?: string) => {
     if (!activeConv || sendRichMessage.isPending) return;
     const text = (customText ?? draftText).trim();
+    if (pendingImage) {
+      const { file, previewUrl } = pendingImage;
+      setPendingImage(null);
+      try {
+        const uploaded = await uploadAttachment.mutateAsync({ file, fileName: file.name });
+        await sendRichMessage.mutateAsync({
+          conversationId: activeConv.id,
+          text,
+          senderType: 'agent',
+          msgType: 'image',
+          mediaUrl: uploaded.url,
+          attachmentName: uploaded.name,
+          attachmentMime: uploaded.mime,
+          replyMode: latestCommentMsg ? replyMode : 'dm',
+          targetCommentId: latestCommentMsg ? (targetCommentId ?? latestCommentMsg.sourceExternalCommentId) : undefined,
+          mentionUsername: activeConv.contact.handle || activeConv.contact.fullName,
+        });
+        URL.revokeObjectURL(previewUrl);
+        setDraftText('');
+        setShowEmojiPicker(false);
+        toast.success('Imagen enviada al chat.');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Error subiendo o enviando la imagen.');
+      }
+      return;
+    }
     if (!text) return;
     const mentionUser = activeConv.contact.handle || activeConv.contact.fullName;
     const isLinkOnly = /^https?:\/\/[^\s]+$/.test(text);
@@ -392,31 +418,16 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
 
   const profilePanel = activeConv && (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-secondary text-primary font-bold flex items-center justify-center text-sm shrink-0">
-            {activeConv.contact.avatarInitials}
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-bold font-display truncate" title={activeConv.contact.fullName}>
-              {activeConv.contact.fullName}
-            </div>
-            <div className="text-xs text-muted-foreground truncate">{activeConv.contact.handle}</div>
-          </div>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-11 h-11 rounded-2xl bg-secondary text-primary font-bold flex items-center justify-center text-sm shrink-0">
+          {activeConv.contact.avatarInitials}
         </div>
-        {!isMobile && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={() => setRightPanelCollapsed(true)}
-            title="Contraer panel de cliente"
-            aria-label="Contraer panel de cliente"
-          >
-            <PanelRightClose className="w-4 h-4" />
-          </Button>
-        )}
+        <div className="min-w-0">
+          <div className="text-sm font-bold font-display truncate" title={activeConv.contact.fullName}>
+            {activeConv.contact.fullName}
+          </div>
+          <div className="text-xs text-muted-foreground truncate">{activeConv.contact.handle}</div>
+        </div>
       </div>
 
       <div className="space-y-2 text-xs">
@@ -429,9 +440,6 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
             <span className="text-muted-foreground inline-flex items-center gap-1.5 font-semibold">
               <Globe className="w-3.5 h-3.5 text-primary" /> Bot de Origen
             </span>
-            <span className="text-[10px] text-muted-foreground">Fijado desde Cloudflare</span>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-0.5">
             {activeConv.sourceSystem && activeConv.sourceSystem !== 'unclassified' ? (
               <SystemOriginBadge
                 label={
@@ -450,14 +458,6 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
             </div>
           )}
         </div>
-        {activeConv.contact.phone && (
-          <div className="flex items-center justify-between p-2.5 rounded-xl bg-background border border-border">
-            <span className="text-muted-foreground inline-flex items-center gap-1.5">
-              <Phone className="w-3.5 h-3.5" /> Teléfono / Usuario
-            </span>
-            <span className="font-mono font-semibold">{activeConv.contact.phone}</span>
-          </div>
-        )}
         {activeConv.contact.city && (
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-background border border-border">
             <span className="text-muted-foreground inline-flex items-center gap-1.5">
@@ -524,37 +524,19 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
 
   const listPanel = (
     <Card padding="sm" className="flex flex-col h-full gap-2.5">
-      <div className="relative">
-        <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar conversación..."
-          className="pl-9"
-        />
-      </div>
-
-      {/* Filtros compactos con selects (Canal, Estado de lectura y Sistema/Origen) */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label htmlFor="inbox-channel-select" className="sr-only">
-              Filtrar por canal
-            </label>
-            <select
-              id="inbox-channel-select"
-              value={channelFilter}
-              onChange={(e) => setChannelFilter(e.target.value as SocialChannelType | 'all')}
-              className="w-full h-9 rounded-xl bg-background border border-border px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
-            >
-              {CHANNEL_FILTERS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.id === 'all' ? 'Canal: Todos' : f.label}
-                </option>
-              ))}
-            </select>
+      {/* Fila 1: Buscador + Estado de lectura | Fila 2: Canal + Sistema */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-12 gap-1.5">
+          <div className="relative col-span-7">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar..."
+              className="h-9 pl-8 pr-2 text-xs"
+            />
           </div>
-          <div>
+          <div className="col-span-5">
             <label htmlFor="inbox-read-select" className="sr-only">
               Filtrar por lectura
             </label>
@@ -562,7 +544,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
               id="inbox-read-select"
               value={readFilter}
               onChange={(e) => setReadFilter(e.target.value as InboxReadFilter)}
-              className="w-full h-9 rounded-xl bg-background border border-border px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
+              className="w-full h-9 rounded-xl bg-background border border-border px-2 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
             >
               {READ_FILTERS.map((rf) => (
                 <option key={rf.id} value={rf.id}>
@@ -573,27 +555,46 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
           </div>
         </div>
 
-        <div className="relative">
-          <Globe className="w-3.5 h-3.5 text-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <label htmlFor="inbox-system-select" className="sr-only">
-            Filtrar por sistema de origen
-          </label>
-          <select
-            id="inbox-system-select"
-            value={systemFilter}
-            onChange={(e) => setSystemFilter(e.target.value)}
-            className="w-full h-9 rounded-xl bg-background border border-border pl-8 pr-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
-          >
-            <option value="all">Sistema: Todos ({systemCounts.all ?? 0})</option>
-            {domainRoutes.map((r) => (
-              <option key={r.systemKey} value={r.systemKey}>
-                {r.displayName} ({systemCounts[r.systemKey] ?? 0})
-              </option>
-            ))}
-            {(systemCounts.unclassified ?? 0) > 0 && (
-              <option value="unclassified">Sin clasificar ({systemCounts.unclassified})</option>
-            )}
-          </select>
+        <div className="grid grid-cols-2 gap-1.5">
+          <div>
+            <label htmlFor="inbox-channel-select" className="sr-only">
+              Filtrar por canal
+            </label>
+            <select
+              id="inbox-channel-select"
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value as SocialChannelType | 'all')}
+              className="w-full h-9 rounded-xl bg-background border border-border px-2 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
+            >
+              {CHANNEL_FILTERS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.id === 'all' ? 'Canal: Todos' : f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="relative">
+            <Globe className="w-3.5 h-3.5 text-primary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <label htmlFor="inbox-system-select" className="sr-only">
+              Filtrar por sistema de origen
+            </label>
+            <select
+              id="inbox-system-select"
+              value={systemFilter}
+              onChange={(e) => setSystemFilter(e.target.value)}
+              className="w-full h-9 rounded-xl bg-background border border-border pl-7 pr-2 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
+            >
+              <option value="all">Sistema ({systemCounts.all ?? 0})</option>
+              {domainRoutes.map((r) => (
+                <option key={r.systemKey} value={r.systemKey}>
+                  {r.displayName.split('/')[0].trim()} ({systemCounts[r.systemKey] ?? 0})
+                </option>
+              ))}
+              {(systemCounts.unclassified ?? 0) > 0 && (
+                <option value="unclassified">Sin clasificar ({systemCounts.unclassified})</option>
+              )}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -706,47 +707,23 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
               </span>
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold truncate">{activeConv.contact.fullName}</div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold truncate">{activeConv.contact.fullName}</span>
                 <ChannelBadge channel={activeConv.channel} compact />
-                {activeConv.threadKind === 'post_comment' || latestCommentMsg ? (
-                  <Badge tone="lime" className="text-[9px] px-1.5 py-0">
-                    Publicación
-                  </Badge>
-                ) : (
-                  <Badge tone="lila" className="text-[9px] px-1.5 py-0">
-                    DM
-                  </Badge>
-                )}
-                {activeConv.sourceSystem && activeConv.sourceSystem !== 'unclassified' && (
-                  <SystemOriginBadge
-                    label={
-                      routeMap.get(activeConv.sourceSystem)?.displayName ?? activeConv.sourceSystem
-                    }
-                    tone={routeMap.get(activeConv.sourceSystem)?.badgeTone ?? 'lila'}
-                    domain={activeConv.sourceDomain}
-                  />
-                )}
-                <span className="text-[11px] text-muted-foreground">
-                  {activeConv.botPaused ? 'Atendiendo tú' : 'Asistente activo'}
-                </span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <Button variant={activeConv.botPaused ? 'secondary' : 'accent'} size="sm" onClick={handleTakeover}>
-              {activeConv.botPaused ? (
-                <>
-                  <Bot className="w-3.5 h-3.5" />
-                  <span>Activar asistente</span>
-                </>
-              ) : (
-                <>
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>Responder yo</span>
-                </>
-              )}
+            <Button
+              variant={activeConv.botPaused ? 'secondary' : 'accent'}
+              size="icon"
+              className="h-9 w-9"
+              onClick={handleTakeover}
+              title={activeConv.botPaused ? 'Activar asistente IA' : 'Responder yo (pausar bot)'}
+              aria-label={activeConv.botPaused ? 'Activar asistente IA' : 'Responder yo'}
+            >
+              {activeConv.botPaused ? <Bot className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
             </Button>
             {isMobile ? (
               <Button variant="outline" size="icon" className="h-9 w-9" onClick={() => setMobileProfileOpen(true)} aria-label="Ver cliente">
@@ -805,6 +782,35 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         {messages.map((m) => {
           const isOutgoing = m.senderType !== 'contact';
           const isFromPost = m.sourceType === 'post_comment';
+          const isPlainImage = m.msgType === 'image' && Boolean(m.mediaUrl) && !isFromPost;
+          const captionText =
+            m.text && m.text.trim() !== 'Imagen adjunta' ? m.text.trim() : '';
+
+          if (isPlainImage) {
+            return (
+              <div key={m.id} className={`flex flex-col ${isOutgoing ? 'items-end' : 'items-start'}`}>
+                <div className={`max-w-[78%] flex flex-col ${isOutgoing ? 'items-end' : 'items-start'}`}>
+                  <a href={m.mediaUrl} target="_blank" rel="noopener noreferrer" className="block">
+                    <img
+                      src={m.mediaUrl}
+                      alt={m.attachmentName || 'Imagen'}
+                      className="rounded-xl max-h-64 w-auto object-cover"
+                    />
+                  </a>
+                  {captionText && (
+                    <p className="mt-1.5 text-sm text-foreground whitespace-pre-wrap break-words">
+                      {renderTextWithLinks(captionText)}
+                    </p>
+                  )}
+                </div>
+                <span className="text-[10px] text-muted-foreground mt-1 px-1">
+                  {m.senderType === 'bot' ? 'Asistente IA · ' : m.senderType === 'agent' ? 'Agente · ' : ''}
+                  {m.sentAtLabel}
+                </span>
+              </div>
+            );
+          }
+
           return (
             <div key={m.id} className={`flex flex-col ${isOutgoing ? 'items-end' : 'items-start'}`}>
               <div
@@ -965,6 +971,34 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
           </div>
         )}
 
+        {/* Previsualización de imagen adjunta (el texto de la caja será su pie de foto) */}
+        {pendingImage && (
+          <div className="flex items-center gap-2.5 px-1">
+            <img
+              src={pendingImage.previewUrl}
+              alt="Vista previa"
+              className="h-14 w-14 rounded-xl object-cover"
+            />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-semibold truncate">{pendingImage.file.name}</div>
+              <div className="text-[11px] text-muted-foreground">
+                Escribe el mensaje abajo y pulsa enviar
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                URL.revokeObjectURL(pendingImage.previewUrl);
+                setPendingImage(null);
+              }}
+            >
+              Quitar
+            </Button>
+          </div>
+        )}
+
         {/* Inputs ocultos para adjuntar Imágenes, Audio y Documentos */}
         <input
           ref={imageInputRef}
@@ -974,7 +1008,10 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
-            if (f) void handleUploadAndSendFile(f, f.name, 'image');
+            if (f) {
+              if (pendingImage) URL.revokeObjectURL(pendingImage.previewUrl);
+              setPendingImage({ file: f, previewUrl: URL.createObjectURL(f) });
+            }
           }}
         />
         <input
