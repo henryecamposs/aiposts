@@ -126,6 +126,7 @@ export async function processInboundWhatsAppMessage(
           sourceSystem: resolvedOrigin.systemKey,
           sourceDomain: resolvedOrigin.sourceDomain,
           sourceConfidence: resolvedOrigin.confidence,
+          systemLocked: true,
         })) ?? initialSbState
       : initialSbState;
 

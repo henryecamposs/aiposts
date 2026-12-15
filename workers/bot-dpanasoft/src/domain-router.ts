@@ -410,12 +410,13 @@ export interface ResolvedSystemOrigin {
 }
 
 /**
- * Resolución determinística de origen/sistema en 5 niveles de prioridad:
- * 1. Override manual bloqueado (systemLocked = true)
- * 2. Dominio web / sistema explícito (Origin, hostname, systemHint)
- * 3. Sistema heredado de conversación previa (ej. envío saliente desde enCatia)
- * 4. Etiqueta [REF:<system>] o dominio/URL mencionado dentro del texto
- * 5. Palabras clave de intención en el texto -> fallback a default o unclassified
+ * Resolución determinística de origen/sistema basada exclusivamente en el sitio/origen que invoca botdpanasoft
+ * (nunca por el nombre del producto mencionado en la conversación):
+ * 1. Origen ya guardado y bloqueado en Cloudflare D1 / Supabase (inmutable)
+ * 2. Dominio web explícito (Origin, Referer, hostname, sourceDomain) contra domain_patterns
+ * 3. Sistema explícito enviado por el backend origen (ej. enCatia -> sourceSystem: 'esmasbarato')
+ * 4. Marcador de origen explícito [REF:<system>] en enlaces wa.me de un sitio
+ * 5. Sin origen web -> 'unclassified' (usa bot por defecto sin alterar la clasificación)
  */
 export function resolveSystemOrigin(params: {
   routes: DomainBotRoute[];
@@ -430,14 +431,14 @@ export function resolveSystemOrigin(params: {
   const findByKey = (key?: string | null) =>
     key ? activeRoutes.find((r) => r.systemKey.toLowerCase() === key.toLowerCase()) ?? null : null;
 
-  const cleanDomain = extractHostname(params.sourceDomain) || extractHostname(params.existingDomain) || null;
+  const cleanDomain = extractHostname(params.existingDomain) || extractHostname(params.sourceDomain) || null;
 
-  // 1. Override manual bloqueado en CRM
-  if (params.systemLocked && params.existingSystem && params.existingSystem !== 'unclassified') {
+  // 1. Si la conversación ya tiene origen clasificado en D1/Supabase, es inmutable
+  if (params.existingSystem && params.existingSystem !== 'unclassified') {
     return {
       systemKey: params.existingSystem,
       sourceDomain: cleanDomain,
-      confidence: 'manual',
+      confidence: params.systemLocked ? 'manual' : 'outbound',
       route: findByKey(params.existingSystem),
     };
   }
@@ -445,7 +446,6 @@ export function resolveSystemOrigin(params: {
   // 2a. Dominio web explícito (ej. encatia.esmasbarato.com -> *.esmasbarato.com)
   const explicitHost = extractHostname(params.sourceDomain);
   if (explicitHost) {
-    // Preferir coincidencia exacta antes de wildcard
     const exactMatch = activeRoutes.find((r) =>
       r.domainPatterns.some((p) => !p.startsWith('*.') && matchDomainPattern(explicitHost, p))
     );
@@ -464,7 +464,7 @@ export function resolveSystemOrigin(params: {
     }
   }
 
-  // 2b. Sistema explícito indicado por API (ej. enCatia -> sourceSystem: 'esmasbarato')
+  // 2b. Sistema explícito indicado por el backend origen (ej. enCatia -> sourceSystem: 'esmasbarato')
   if (params.explicitSystem && params.explicitSystem !== 'unclassified') {
     const matched = findByKey(params.explicitSystem);
     return {
@@ -475,10 +475,8 @@ export function resolveSystemOrigin(params: {
     };
   }
 
+  // 3. Marcador de origen explícito [REF:sistema] enviado desde el botón WhatsApp de un sitio web
   const text = String(params.incomingText || '');
-  const normalizedText = normalizeText(text);
-
-  // 4a. Marcador explícito [REF:sistema] o #sistema en el mensaje
   const refMatch = text.match(/\[(?:ref|sys|origen):([a-z0-9_-]+)\]/i);
   if (refMatch?.[1]) {
     const byRef = findByKey(refMatch[1]);
@@ -492,61 +490,7 @@ export function resolveSystemOrigin(params: {
     }
   }
 
-  // 4b. URL o dominio mencionado en el mensaje
-  const domainMatches = text.match(/([a-z0-9-]+\.)+[a-z]{2,}/gi) ?? [];
-  for (const rawHost of domainMatches) {
-    const h = extractHostname(rawHost);
-    const byUrl = activeRoutes.find((r) => r.domainPatterns.some((p) => matchDomainPattern(h, p)));
-    if (byUrl) {
-      return {
-        systemKey: byUrl.systemKey,
-        sourceDomain: h,
-        confidence: 'domain',
-        route: byUrl,
-      };
-    }
-  }
-
-  // 5. Detección por palabras clave de intención (si el usuario cambia explícitamente de tema y no está locked)
-  if (normalizedText.length >= 3) {
-    let bestRoute: DomainBotRoute | null = null;
-    let bestScore = 0;
-    for (const route of activeRoutes) {
-      let score = 0;
-      for (const kw of route.detectionKeywords) {
-        const nkw = normalizeText(kw);
-        if (!nkw) continue;
-        if (normalizedText.includes(nkw)) {
-          // Más peso a palabras específicas largas que a siglas cortas
-          score += nkw.length >= 6 ? 4 : 2;
-        }
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestRoute = route;
-      }
-    }
-    if (bestRoute && bestScore >= 2) {
-      return {
-        systemKey: bestRoute.systemKey,
-        sourceDomain: cleanDomain,
-        confidence: 'keyword',
-        route: bestRoute,
-      };
-    }
-  }
-
-  // 3. Sistema heredado de conversación previa (ej. envío desde enCatia o mensaje anterior)
-  if (params.existingSystem && params.existingSystem !== 'unclassified') {
-    return {
-      systemKey: params.existingSystem,
-      sourceDomain: cleanDomain,
-      confidence: 'outbound',
-      route: findByKey(params.existingSystem),
-    };
-  }
-
-  // Fallback: sin clasificar si no hubo ninguna señal
+  // 4. Sin origen web explícito -> permanece sin clasificar (atendido por el bot corporativo por defecto)
   const defaultRoute = activeRoutes.find((r) => r.isDefault) ?? null;
   return {
     systemKey: 'unclassified',

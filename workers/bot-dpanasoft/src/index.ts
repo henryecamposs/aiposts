@@ -1021,47 +1021,16 @@ export default {
       }
     }
 
-    // 5j. CRM AIPosts -> Reclasificar manualmente la etiqueta de Sistema / Origen de una conversación
+    // 5j. CRM AIPosts -> Solo lectura: la clasificación de origen pertenece al bot en Cloudflare y no puede modificarse manualmente
     if (request.method === 'PATCH' && url.pathname === '/api/crm/conversation-system') {
-      const sbCfg = getSbConfig(env);
-      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
-      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
-      const body = (await request.json().catch(() => ({}))) as {
-        conversationId?: string;
-        sourceSystem?: string;
-        sourceDomain?: string | null;
-        systemLocked?: boolean;
-      };
-      const conversationId = String(body.conversationId ?? '').trim();
-      const sourceSystem = String(body.sourceSystem ?? '').trim().toLowerCase() || 'unclassified';
-      if (!conversationId) return jsonResponse({ error: 'conversationId es requerido' }, 400);
-
-      const convInfo = await resolveAuthorizedConversation(sbCfg, authUser.userId, conversationId);
-      if (!convInfo) return jsonResponse({ error: 'Conversación no encontrada o sin permiso' }, 404);
-
-      const locked = typeof body.systemLocked === 'boolean' ? body.systemLocked : sourceSystem !== 'unclassified';
-      const ok = await updateConversationSystemInSupabase(
-        { ...sbCfg, workspaceId: convInfo.workspaceId },
+      return jsonResponse(
         {
-          conversationId,
-          sourceSystem,
-          sourceDomain: body.sourceDomain,
-          sourceConfidence: locked ? 'manual' : 'default',
-          systemLocked: locked,
-        }
+          ok: false,
+          error:
+            'El sistema de origen se clasifica automáticamente desde Cloudflare (botdpanasoft) y es de solo lectura.',
+        },
+        403
       );
-
-      // Espejar en D1 si es conversación WhatsApp
-      if (convInfo.channel === 'whatsapp' && convInfo.waId) {
-        await env.DB.prepare(
-          'UPDATE conversations SET source_system = ?1 WHERE contact_id IN (SELECT id FROM contacts WHERE wa_id = ?2)'
-        )
-          .bind(sourceSystem, convInfo.waId)
-          .run()
-          .catch(() => null);
-      }
-
-      return jsonResponse({ ok, conversationId, sourceSystem, systemLocked: locked });
     }
 
     // 5k. Puente Saliente Seguro (enCatia / Apps dPana -> botdpanasoft WhatsApp Cloud API + CRM AIPosts)
@@ -1343,6 +1312,7 @@ export default {
         sourceSystem: systemKey,
         sourceDomain,
         sourceConfidence: 'outbound',
+        systemLocked: true,
       });
       if (sbState) {
         await syncMessageRowToSupabase(sbCfg, {
@@ -1414,6 +1384,7 @@ export default {
         sourceSystem: systemKey,
         sourceDomain: detectedHost,
         sourceConfidence: resolved.confidence === 'default' ? 'domain' : resolved.confidence,
+        systemLocked: true,
       });
 
       const conversationId = sbState?.conversationId ?? sessionId;

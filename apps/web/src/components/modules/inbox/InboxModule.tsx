@@ -59,7 +59,6 @@ import {
   useSendRichMessageMutation,
   useSocialPostsQuery,
   useToggleBotPauseMutation,
-  useUpdateConversationSystemMutation,
   useUploadChatAttachmentMutation,
 } from '@/hooks/queries/useAppQueries';
 import { useResponsiveMode } from '@/hooks/responsive/useResponsive';
@@ -143,7 +142,6 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
   const { data: conversations = [] } = useConversationsQuery(channelFilter);
   const { data: socialPosts = [] } = useSocialPostsQuery('all');
   const { data: domainRoutes = [] } = useDomainBotRoutesQuery();
-  const updateConvSystem = useUpdateConversationSystemMutation();
 
   const routeMap = useMemo(() => {
     const map = new Map<string, (typeof domainRoutes)[number]>();
@@ -426,49 +424,29 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
           <span className="text-muted-foreground">Red social</span>
           <ChannelBadge channel={activeConv.channel} />
         </div>
-        <div className="p-2.5 rounded-xl bg-background border border-border space-y-2">
+        <div className="p-2.5 rounded-xl bg-background border border-border space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground inline-flex items-center gap-1.5 font-semibold">
-              <Globe className="w-3.5 h-3.5 text-primary" /> Sistema / Bot Asignado
+              <Globe className="w-3.5 h-3.5 text-primary" /> Bot de Origen
             </span>
-            <span className="text-[10px] text-muted-foreground">
-              {activeConv.systemLocked ? 'Fijado manual' : 'Auto-detectado'}
-            </span>
+            <span className="text-[10px] text-muted-foreground">Fijado desde Cloudflare</span>
           </div>
-          <select
-            value={activeConv.sourceSystem || 'unclassified'}
-            onChange={(e) => {
-              const nextSys = e.target.value;
-              updateConvSystem.mutate(
-                {
-                  conversationId: activeConv.id,
-                  sourceSystem: nextSys,
-                  systemLocked: nextSys !== 'unclassified',
-                },
-                {
-                  onSuccess: () =>
-                    toast.success(
-                      nextSys === 'unclassified'
-                        ? 'Clasificación restablecida a detección automática.'
-                        : `Conversación calificada en "${routeMap.get(nextSys)?.displayName ?? nextSys}".`
-                    ),
-                  onError: (err) =>
-                    toast.error(err instanceof Error ? err.message : 'No se pudo reclasificar.'),
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            {activeConv.sourceSystem && activeConv.sourceSystem !== 'unclassified' ? (
+              <SystemOriginBadge
+                label={
+                  routeMap.get(activeConv.sourceSystem)?.displayName ?? activeConv.sourceSystem
                 }
-              );
-            }}
-            className="w-full h-9 rounded-lg bg-card border border-border px-2.5 text-xs font-semibold text-foreground"
-          >
-            <option value="unclassified">Sin clasificar (auto-detectar)</option>
-            {domainRoutes.map((r) => (
-              <option key={r.systemKey} value={r.systemKey}>
-                {r.displayName} ({r.systemKey})
-              </option>
-            ))}
-          </select>
+                tone={routeMap.get(activeConv.sourceSystem)?.badgeTone ?? 'lila'}
+                domain={activeConv.sourceDomain}
+              />
+            ) : (
+              <Badge tone="neutral">Sin origen web</Badge>
+            )}
+          </div>
           {activeConv.sourceDomain && (
             <div className="text-[10px] text-muted-foreground font-mono truncate">
-              Origen: {activeConv.sourceDomain}
+              Dominio: {activeConv.sourceDomain}
             </div>
           )}
         </div>
