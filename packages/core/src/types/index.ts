@@ -4,7 +4,46 @@
 export type DataSourceMode = 'mock' | 'supabase' | 'linveo';
 export type ThemeMode = 'light-smoke' | 'dark-smoke';
 export type WorkspaceRole = 'owner' | 'admin' | 'agent' | 'editor';
-export type SocialChannelType = 'instagram' | 'facebook' | 'whatsapp' | 'tiktok';
+export type SocialChannelType = 'instagram' | 'facebook' | 'whatsapp' | 'tiktok' | 'web_widget';
+export type DomainBadgeTone = 'lime' | 'lila' | 'amber' | 'emerald' | 'sky' | 'rose';
+export type SystemOriginConfidence = 'manual' | 'domain' | 'outbound' | 'keyword' | 'default';
+
+export interface DomainBotRoute {
+  id: string;
+  workspaceId: string;
+  systemKey: string;
+  displayName: string;
+  description: string;
+  domainPatterns: string[];
+  detectionKeywords: string[];
+  flowId?: string | null;
+  systemPrompt: string;
+  ragFilterKeywords: string[];
+  badgeTone: DomainBadgeTone;
+  metaTemplateName?: string | null;
+  metaTemplateLang: string;
+  dailyOutboundLimit: number;
+  isActive: boolean;
+  isDefault: boolean;
+  updatedAtIso?: string;
+}
+
+export interface UpsertDomainBotRouteInput {
+  systemKey: string;
+  displayName: string;
+  description?: string;
+  domainPatterns: string[];
+  detectionKeywords: string[];
+  flowId?: string | null;
+  systemPrompt: string;
+  ragFilterKeywords: string[];
+  badgeTone?: DomainBadgeTone;
+  metaTemplateName?: string | null;
+  metaTemplateLang?: string;
+  dailyOutboundLimit?: number;
+  isActive?: boolean;
+  isDefault?: boolean;
+}
 export type PriorityTier = 'urgent_1m' | 'immediate_5m' | 'scheduled_5h';
 export type QueueBucket = 'urgent' | 'immediate' | 'scheduled' | 'repository' | 'history';
 export type ApprovalStatus = 'approved' | 'pending_review' | 'paused';
@@ -184,6 +223,11 @@ export interface InboxConversation {
   assignedDepartment?: 'ventas' | 'soporte' | 'pedidos';
   handoffReason?: string;
   threadKind?: 'dm' | 'post_comment';
+  sourceSystem?: string;
+  sourceDomain?: string;
+  sourceConfidence?: SystemOriginConfidence;
+  systemLocked?: boolean;
+  lastInboundAt?: string;
   sourcePost?: {
     id: string;
     caption?: string;

@@ -1,13 +1,28 @@
-// Fecha y hora: 2026-11-29 07:49:30-04:00
-// Script Embebible Oficial AIPosts Web Widget (Shadow DOM aislado: Bot + Carrito + WhatsApp, Instagram y Facebook)
+// Fecha y hora: 2026-12-14 23:55:00-04:00 (America/Caracas)
+// Script Embebible Oficial AIPosts Multi-Dominio (detecta window.location.hostname automáticamente y enruta al bot del dominio en botdpanasoft)
 (function () {
   if (typeof window === 'undefined' || window.__AIPOSTS_WIDGET_LOADED__) return;
   window.__AIPOSTS_WIDGET_LOADED__ = true;
 
   var scriptEl = document.currentScript || document.querySelector('script[data-widget-id]');
-  var widgetId = (scriptEl && scriptEl.getAttribute('data-widget-id')) || 'wgt_aipos_main';
+  var widgetId = (scriptEl && scriptEl.getAttribute('data-widget-id')) || 'wgt_auto_domain';
   var mode = (scriptEl && scriptEl.getAttribute('data-mode')) || 'hybrid_chat_and_channels';
-  var apiBase = (scriptEl && scriptEl.getAttribute('data-api-url')) || 'https://aiposts-api.dpana.com.ve';
+  var systemHint = (scriptEl && scriptEl.getAttribute('data-system')) || '';
+  var apiBase =
+    (scriptEl && scriptEl.getAttribute('data-api-url')) || 'https://botdpanasoft.dpana.workers.dev';
+  var hostname = (window.location && window.location.hostname) || '';
+  var storageKey = 'aiposts_wgt_sid_' + hostname.replace(/[^a-z0-9]/gi, '_');
+
+  var sessionId = '';
+  try {
+    sessionId = window.localStorage.getItem(storageKey) || '';
+    if (!sessionId) {
+      sessionId = 'web_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      window.localStorage.setItem(storageKey, sessionId);
+    }
+  } catch (e) {
+    sessionId = 'web_' + Date.now().toString(36);
+  }
 
   var host = document.createElement('div');
   host.id = 'aiposts-web-widget-host';
@@ -23,7 +38,7 @@
     '.aip-panel.open{display:block;}',
     '.aip-head{background:#7C3AED;color:#fff;padding:12px 14px;font-weight:700;font-size:13px;display:flex;justify-content:space-between;align-items:center;}',
     '.aip-body{padding:12px;font-size:12px;max-height:330px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;}',
-    '.aip-msg{background:#262938;padding:9px 11px;border-radius:12px;line-height:1.45;}',
+    '.aip-msg{background:#262938;padding:9px 11px;border-radius:12px;line-height:1.45;white-space:pre-wrap;}',
     '.aip-msg.user{background:#A78BFA;color:#14151C;align-self:flex-end;font-weight:600;}',
     '.aip-channels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}',
     '.aip-ch{background:#2A2145;color:#DDD6FE;text-decoration:none;text-align:center;padding:7px 4px;border-radius:9px;font-weight:700;font-size:11px;}',
@@ -33,26 +48,30 @@
   ].join('');
   shadow.appendChild(style);
 
+  var waRef = systemHint ? ' [REF:' + systemHint + ']' : hostname ? ' desde ' + hostname : '';
+  var waUrl =
+    'https://wa.me/584147462136?text=' + encodeURIComponent('Hola, escribo' + waRef + ' y necesito información.');
+
   var wrap = document.createElement('div');
   wrap.className = 'aip-wrap';
   wrap.innerHTML = [
     '<div class="aip-panel" id="aip-panel">',
-    '  <div class="aip-head"><span>Atención en línea 24/7</span><span style="font-size:11px;opacity:.9">AIPosts Bot</span></div>',
+    '  <div class="aip-head"><span id="aip-title">Atención en línea 24/7</span><span id="aip-badge" style="font-size:11px;opacity:.9">AIPosts Bot</span></div>',
     '  <div class="aip-body" id="aip-body">',
-    '    <div class="aip-msg">¡Hola! Consulta nuestras sucursales, mira el catálogo o compra directo desde este chat.</div>',
+    '    <div class="aip-msg">¡Hola! Soy tu asistente inteligente. Escribe tu consulta y te atenderemos al instante.</div>',
     mode !== 'chat_only'
       ? '    <div class="aip-channels">' +
-        '      <a class="aip-ch" href="https://wa.me/584166278467" target="_blank" rel="noreferrer">WhatsApp</a>' +
-        '      <a class="aip-ch" href="https://ig.me/m/aipossuite" target="_blank" rel="noreferrer">Instagram</a>' +
-        '      <a class="aip-ch" href="https://m.me/aipossuite" target="_blank" rel="noreferrer">Facebook</a>' +
+        '      <a class="aip-ch" href="' + waUrl + '" target="_blank" rel="noreferrer">WhatsApp</a>' +
+        '      <a class="aip-ch" href="https://ig.me/m/dpanasoftve" target="_blank" rel="noreferrer">Instagram</a>' +
+        '      <a class="aip-ch" href="https://www.dpana.com.ve" target="_blank" rel="noreferrer">Web</a>' +
         '    </div>'
       : '',
     '  </div>',
     mode !== 'channels_only'
-      ? '  <form class="aip-foot" id="aip-form"><input class="aip-in" id="aip-in" placeholder="Escribe dirección, catálogo o comprar..." /><button class="aip-send" type="submit">Enviar</button></form>'
+      ? '  <form class="aip-foot" id="aip-form"><input class="aip-in" id="aip-in" placeholder="Escribe tu consulta aquí..." /><button class="aip-send" type="submit">Enviar</button></form>'
       : '',
     '</div>',
-    '<button class="aip-btn" id="aip-toggle">💬 ¿Te ayudamos? · Compra aquí</button>',
+    '<button class="aip-btn" id="aip-toggle">💬 ¿Te ayudamos?</button>',
   ].join('');
   shadow.appendChild(wrap);
 
@@ -61,6 +80,7 @@
   var form = shadow.getElementById('aip-form');
   var input = shadow.getElementById('aip-in');
   var body = shadow.getElementById('aip-body');
+  var badge = shadow.getElementById('aip-badge');
 
   toggle.addEventListener('click', function () {
     panel.classList.toggle('open');
@@ -77,19 +97,30 @@
       uDiv.className = 'aip-msg user';
       uDiv.textContent = text;
       body.appendChild(uDiv);
+      body.scrollTop = body.scrollHeight;
 
-      fetch(apiBase + '/api/widget/' + encodeURIComponent(widgetId) + '/message', {
+      fetch(apiBase.replace(/\/$/, '') + '/api/widget/' + encodeURIComponent(widgetId) + '/message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text }),
+        body: JSON.stringify({
+          sessionId: sessionId,
+          text: text,
+          hostname: hostname,
+          pageUrl: window.location ? window.location.href : '',
+          systemHint: systemHint || undefined,
+        }),
       })
         .then(function (r) {
           return r.json();
         })
         .then(function (data) {
+          if (data && data.botName && badge) {
+            badge.textContent = data.botName;
+          }
+          var msgs = Array.isArray(data && data.messages) ? data.messages : [];
           var replyText =
-            (data && data.messages && data.messages[0] && data.messages[0].text) ||
-            '¡Con gusto! Tenemos sucursales en Caracas, Valencia y Maracaibo y catálogo activo con carrito.';
+            (msgs[0] && msgs[0].text) ||
+            '¡Gracias por escribir! Un asesor de dPana Soft te responderá enseguida.';
           var bDiv = document.createElement('div');
           bDiv.className = 'aip-msg';
           bDiv.textContent = replyText;
@@ -100,7 +131,7 @@
           var bDiv = document.createElement('div');
           bDiv.className = 'aip-msg';
           bDiv.textContent =
-            '📍 Sedes activas: Caracas (Chacao), Valencia (El Viñedo) y Maracaibo. Escribe COMPRAR o toca WhatsApp arriba para cerrar tu pedido.';
+            'En este momento no pudimos conectar con el asistente. Toca WhatsApp arriba para atención inmediata (+58 416-6278467).';
           body.appendChild(bDiv);
           body.scrollTop = body.scrollHeight;
         });

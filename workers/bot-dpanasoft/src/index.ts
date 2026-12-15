@@ -3,6 +3,15 @@
 
 import { generateChannelAiReply, upsertWorkspaceAiSettings, type AiProviderMode } from './ai-provider-bridge';
 import {
+  deleteDomainBotRoute,
+  extractHostname,
+  listDomainBotRoutes,
+  resolveSystemOrigin,
+  updateConversationSystemInSupabase,
+  upsertDomainBotRoute,
+  type DomainBadgeTone,
+} from './domain-router';
+import {
   evaluateAndRunAutomationFlows,
   getChannelBotPolicy,
   listChannelBotPolicies,
@@ -35,7 +44,7 @@ import {
   verifySupabaseUserJwt,
   type SupabaseBridgeConfig,
 } from './supabase-sync';
-import { sendWhatsAppMedia, sendWhatsAppText, verifyMetaSignature } from './whatsapp-api';
+import { sendWhatsAppMedia, sendWhatsAppTemplate, sendWhatsAppText, verifyMetaSignature } from './whatsapp-api';
 
 export interface Env {
   DB: D1Database;
@@ -59,6 +68,7 @@ export interface Env {
   META_PAGE_ID?: string;
   GEMINI_API_KEY?: string;
   ADMIN_API_KEY?: string;
+  OUTBOUND_API_KEY?: string;
   ADMIN_REPORT_PIN?: string;
 }
 
@@ -100,7 +110,7 @@ interface MetaWebhookPayload {
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-pin',
 };
 
@@ -123,6 +133,28 @@ function getSbConfig(env: Env): SupabaseBridgeConfig {
 function isAuthorizedAdmin(req: Request, env: Env): boolean {
   if (!env.ADMIN_API_KEY) return false;
   return (req.headers.get('Authorization') ?? '') === `Bearer ${env.ADMIN_API_KEY}`;
+}
+
+function isAuthorizedOutbound(req: Request, env: Env): boolean {
+  const auth = req.headers.get('Authorization') ?? '';
+  if (env.OUTBOUND_API_KEY && auth === `Bearer ${env.OUTBOUND_API_KEY}`) return true;
+  if (env.ADMIN_API_KEY && auth === `Bearer ${env.ADMIN_API_KEY}`) return true;
+  return false;
+}
+
+function normalizeWaPhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 11) return `58${digits.slice(1)}`;
+  if (digits.length === 10 && /^(412|414|416|424|426)/.test(digits)) return `58${digits}`;
+  return digits;
+}
+
+function getCaracasDayStartUtcIso(): string {
+  // Inicio del día actual en America/Caracas (UTC-4) convertido a formato SQLite YYYY-MM-DD HH:MM:SS en UTC
+  const nowCaracasMs = Date.now() - 4 * 60 * 60 * 1000;
+  const d = new Date(nowCaracasMs);
+  const startCaracasUtcMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 4, 0, 0);
+  return new Date(startCaracasUtcMs).toISOString().replace('T', ' ').slice(0, 19);
 }
 
 export default {
@@ -912,6 +944,563 @@ export default {
       }
     }
 
+    // 5i. CRM AIPosts -> Catálogo de Bots Multi-Dominio (GET / POST / DELETE)
+    if (
+      url.pathname === '/api/crm/domain-bots' &&
+      (request.method === 'GET' || request.method === 'POST' || request.method === 'DELETE')
+    ) {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+      const workspaceId = String(url.searchParams.get('workspace_id') || sbCfg.workspaceId).trim();
+      const wsCfg = { ...sbCfg, workspaceId };
+
+      if (request.method === 'GET') {
+        const routes = await listDomainBotRoutes(wsCfg);
+        return jsonResponse({ ok: true, routes });
+      }
+
+      if (request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          systemKey?: string;
+          displayName?: string;
+          description?: string;
+          domainPatterns?: string[];
+          detectionKeywords?: string[];
+          flowId?: string | null;
+          systemPrompt?: string;
+          ragFilterKeywords?: string[];
+          badgeTone?: DomainBadgeTone;
+          metaTemplateName?: string | null;
+          metaTemplateLang?: string;
+          dailyOutboundLimit?: number;
+          isActive?: boolean;
+          isDefault?: boolean;
+        };
+        if (!body.systemKey?.trim() || !body.displayName?.trim()) {
+          return jsonResponse({ error: 'systemKey y displayName son obligatorios' }, 400);
+        }
+        try {
+          const route = await upsertDomainBotRoute(wsCfg, authUser.userId, {
+            systemKey: body.systemKey,
+            displayName: body.displayName,
+            description: body.description,
+            domainPatterns: Array.isArray(body.domainPatterns) ? body.domainPatterns : [],
+            detectionKeywords: Array.isArray(body.detectionKeywords) ? body.detectionKeywords : [],
+            flowId: body.flowId ?? null,
+            systemPrompt: body.systemPrompt ?? '',
+            ragFilterKeywords: Array.isArray(body.ragFilterKeywords) ? body.ragFilterKeywords : [],
+            badgeTone: body.badgeTone,
+            metaTemplateName: body.metaTemplateName ?? null,
+            metaTemplateLang: body.metaTemplateLang ?? 'es',
+            dailyOutboundLimit: body.dailyOutboundLimit ?? 200,
+            isActive: body.isActive !== false,
+            isDefault: Boolean(body.isDefault),
+          });
+          return jsonResponse({ ok: true, route });
+        } catch (err) {
+          return jsonResponse(
+            { error: err instanceof Error ? err.message : 'Error guardando bot de dominio' },
+            400
+          );
+        }
+      }
+
+      if (request.method === 'DELETE') {
+        const systemKey = String(url.searchParams.get('system_key') || '').trim();
+        if (!systemKey) return jsonResponse({ error: 'system_key requerido' }, 400);
+        try {
+          await deleteDomainBotRoute(wsCfg, authUser.userId, systemKey);
+          return jsonResponse({ ok: true });
+        } catch (err) {
+          return jsonResponse(
+            { error: err instanceof Error ? err.message : 'Error eliminando bot de dominio' },
+            400
+          );
+        }
+      }
+    }
+
+    // 5j. CRM AIPosts -> Reclasificar manualmente la etiqueta de Sistema / Origen de una conversación
+    if (request.method === 'PATCH' && url.pathname === '/api/crm/conversation-system') {
+      const sbCfg = getSbConfig(env);
+      const authUser = await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'Sesión inválida o expirada' }, 401);
+      const body = (await request.json().catch(() => ({}))) as {
+        conversationId?: string;
+        sourceSystem?: string;
+        sourceDomain?: string | null;
+        systemLocked?: boolean;
+      };
+      const conversationId = String(body.conversationId ?? '').trim();
+      const sourceSystem = String(body.sourceSystem ?? '').trim().toLowerCase() || 'unclassified';
+      if (!conversationId) return jsonResponse({ error: 'conversationId es requerido' }, 400);
+
+      const convInfo = await resolveAuthorizedConversation(sbCfg, authUser.userId, conversationId);
+      if (!convInfo) return jsonResponse({ error: 'Conversación no encontrada o sin permiso' }, 404);
+
+      const locked = typeof body.systemLocked === 'boolean' ? body.systemLocked : sourceSystem !== 'unclassified';
+      const ok = await updateConversationSystemInSupabase(
+        { ...sbCfg, workspaceId: convInfo.workspaceId },
+        {
+          conversationId,
+          sourceSystem,
+          sourceDomain: body.sourceDomain,
+          sourceConfidence: locked ? 'manual' : 'default',
+          systemLocked: locked,
+        }
+      );
+
+      // Espejar en D1 si es conversación WhatsApp
+      if (convInfo.channel === 'whatsapp' && convInfo.waId) {
+        await env.DB.prepare(
+          'UPDATE conversations SET source_system = ?1 WHERE contact_id IN (SELECT id FROM contacts WHERE wa_id = ?2)'
+        )
+          .bind(sourceSystem, convInfo.waId)
+          .run()
+          .catch(() => null);
+      }
+
+      return jsonResponse({ ok, conversationId, sourceSystem, systemLocked: locked });
+    }
+
+    // 5k. Puente Saliente Seguro (enCatia / Apps dPana -> botdpanasoft WhatsApp Cloud API + CRM AIPosts)
+    if (request.method === 'GET' && url.pathname === '/api/outbound/status') {
+      const sbCfg = getSbConfig(env);
+      const authorizedByKey = isAuthorizedOutbound(request, env);
+      const authUser = authorizedByKey
+        ? { userId: 'service' }
+        : await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'No autorizado' }, 401);
+
+      const systemKey = String(url.searchParams.get('system') || 'esmasbarato').trim().toLowerCase();
+      const routes = await listDomainBotRoutes(sbCfg);
+      const route = routes.find((r) => r.systemKey === systemKey) ?? null;
+      const dayStart = getCaracasDayStartUtcIso();
+      const countRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS cnt FROM outbound_dispatch_log WHERE source_system = ?1 AND status IN ('sent', 'template_sent') AND created_at >= ?2"
+      )
+        .bind(systemKey, dayStart)
+        .first<{ cnt: number }>()
+        .catch(() => ({ cnt: 0 }));
+
+      return jsonResponse({
+        ok: true,
+        configured: Boolean(env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN),
+        systemKey,
+        displayName: route?.displayName ?? systemKey,
+        dailySentCount: Number(countRow?.cnt ?? 0),
+        dailyLimit: route?.dailyOutboundLimit ?? 200,
+        hasMetaTemplate: Boolean(route?.metaTemplateName),
+        metaTemplateName: route?.metaTemplateName ?? null,
+        metaTemplateLang: route?.metaTemplateLang ?? 'es',
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/outbound/send') {
+      const sbCfg = getSbConfig(env);
+      const authorizedByKey = isAuthorizedOutbound(request, env);
+      const authUser = authorizedByKey
+        ? { userId: 'service' }
+        : await verifySupabaseUserJwt(sbCfg, request.headers.get('Authorization'));
+      if (!authUser) return jsonResponse({ error: 'API Key o sesión inválida para envío saliente' }, 401);
+
+      const phoneId = env.WHATSAPP_PHONE_NUMBER_ID ?? '';
+      const waToken = env.WHATSAPP_ACCESS_TOKEN ?? '';
+      if (!phoneId || !waToken) {
+        return jsonResponse({ ok: false, code: 'WA_NOT_CONFIGURED', error: 'WhatsApp Cloud API no configurado en botdpanasoft.' }, 500);
+      }
+
+      const body = (await request.json().catch(() => ({}))) as {
+        recipientPhone?: string;
+        recipientName?: string;
+        text?: string;
+        sourceSystem?: string;
+        sourceDomain?: string;
+        sourceContext?: string;
+        templateKey?: string;
+        metaTemplateName?: string;
+        metaTemplateLang?: string;
+        metaTemplateParams?: string[];
+        preferTemplateIfOutside24h?: boolean;
+        idempotencyKey?: string;
+      };
+
+      const waId = normalizeWaPhone(body.recipientPhone ?? '');
+      const text = String(body.text ?? '').trim();
+      if (!waId || waId.length < 10 || !text) {
+        return jsonResponse({ ok: false, code: 'INVALID_PAYLOAD', error: 'recipientPhone válido y text son obligatorios.' }, 400);
+      }
+
+      const routes = await listDomainBotRoutes(sbCfg);
+      const origin = resolveSystemOrigin({
+        routes,
+        explicitSystem: body.sourceSystem || 'esmasbarato',
+        sourceDomain: body.sourceDomain || null,
+        incomingText: text,
+      });
+      const systemKey = origin.systemKey === 'unclassified' ? (body.sourceSystem || 'esmasbarato') : origin.systemKey;
+      const route = origin.route ?? routes.find((r) => r.systemKey === systemKey) ?? null;
+      const dailyLimit = route?.dailyOutboundLimit ?? 200;
+      const sourceDomain = extractHostname(body.sourceDomain) || origin.sourceDomain || 'encatia.esmasbarato.com';
+
+      // Idempotencia (evita envíos duplicados en ventana de 10 minutos)
+      if (body.idempotencyKey?.trim()) {
+        const dup = await env.DB.prepare(
+          "SELECT id, status, dispatch_mode FROM outbound_dispatch_log WHERE idempotency_key = ?1 AND status IN ('sent', 'template_sent') LIMIT 1"
+        )
+          .bind(body.idempotencyKey.trim())
+          .first<{ id: string; status: string; dispatch_mode: string }>()
+          .catch(() => null);
+        if (dup) {
+          return jsonResponse({
+            ok: true,
+            deduplicated: true,
+            deliveryMode: dup.dispatch_mode,
+            sourceSystem: systemKey,
+          });
+        }
+      }
+
+      // Guardrail Anti-Ban: Límite diario en America/Caracas
+      const dayStart = getCaracasDayStartUtcIso();
+      const countRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS cnt FROM outbound_dispatch_log WHERE source_system = ?1 AND status IN ('sent', 'template_sent') AND created_at >= ?2"
+      )
+        .bind(systemKey, dayStart)
+        .first<{ cnt: number }>()
+        .catch(() => ({ cnt: 0 }));
+      const dailySentCount = Number(countRow?.cnt ?? 0);
+      if (dailySentCount >= dailyLimit) {
+        await env.DB.prepare(
+          'INSERT INTO outbound_dispatch_log (id, source_system, source_domain, recipient_wa_id, dispatch_mode, status, error_code, idempotency_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+        )
+          .bind(crypto.randomUUID(), systemKey, sourceDomain, waId, 'blocked', 'blocked_rate_limit', 'DAILY_RATE_LIMIT_REACHED', body.idempotencyKey ?? null)
+          .run()
+          .catch(() => null);
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'DAILY_RATE_LIMIT_REACHED',
+            error: `Tope diario anti-ban alcanzado (${dailySentCount}/${dailyLimit}) para ${systemKey}.`,
+            canFallbackToWaMe: true,
+            dailySentCount,
+            dailyLimit,
+          },
+          429
+        );
+      }
+
+      // Asegurar contacto + conversación en D1 y consultar última interacción entrante (Ventana 24h Meta)
+      let d1Contact = await env.DB.prepare('SELECT id FROM contacts WHERE wa_id = ?1')
+        .bind(waId)
+        .first<{ id: string }>();
+      if (!d1Contact) {
+        const cid = crypto.randomUUID();
+        await env.DB.prepare('INSERT INTO contacts (id, wa_id, name, phone) VALUES (?1, ?2, ?3, ?4)')
+          .bind(cid, waId, body.recipientName?.trim() || null, `+${waId}`)
+          .run();
+        d1Contact = { id: cid };
+      }
+      let d1Conv = await env.DB.prepare(
+        'SELECT id, last_inbound_at FROM conversations WHERE contact_id = ?1'
+      )
+        .bind(d1Contact.id)
+        .first<{ id: string; last_inbound_at: string | null }>();
+      if (!d1Conv) {
+        const cvId = crypto.randomUUID();
+        await env.DB.prepare(
+          "INSERT INTO conversations (id, contact_id, status, source_system, source_domain) VALUES (?1, ?2, 'bot_active', ?3, ?4)"
+        )
+          .bind(cvId, d1Contact.id, systemKey, sourceDomain)
+          .run();
+        d1Conv = { id: cvId, last_inbound_at: null };
+      }
+
+      // También verificar última entrada en tabla messages de D1 si last_inbound_at estaba nulo
+      let lastInboundIso = d1Conv.last_inbound_at ? `${d1Conv.last_inbound_at.replace(' ', 'T')}Z` : null;
+      if (!lastInboundIso) {
+        const lastInMsg = await env.DB.prepare(
+          "SELECT created_at FROM messages WHERE conversation_id = ?1 AND direction = 'inbound' ORDER BY created_at DESC LIMIT 1"
+        )
+          .bind(d1Conv.id)
+          .first<{ created_at: string }>();
+        if (lastInMsg?.created_at) {
+          lastInboundIso = `${lastInMsg.created_at.replace(' ', 'T')}Z`;
+        }
+      }
+
+      const within24h =
+        Boolean(lastInboundIso) && Date.now() - new Date(lastInboundIso!).getTime() < 24 * 60 * 60 * 1000;
+      const effectiveTemplate = (body.metaTemplateName?.trim() || route?.metaTemplateName?.trim() || '') || null;
+      const effectiveLang = body.metaTemplateLang?.trim() || route?.metaTemplateLang || 'es';
+
+      let sendResult: { ok: boolean; status: number; body: string; messageId?: string };
+      let deliveryMode: 'free_text_24h' | 'meta_template';
+      let loggedBody = text;
+
+      if (within24h) {
+        deliveryMode = 'free_text_24h';
+        sendResult = await sendWhatsAppText(phoneId, waToken, waId, text);
+      } else if (effectiveTemplate && body.preferTemplateIfOutside24h !== false) {
+        deliveryMode = 'meta_template';
+        sendResult = await sendWhatsAppTemplate(
+          phoneId,
+          waToken,
+          waId,
+          effectiveTemplate,
+          effectiveLang,
+          body.metaTemplateParams
+        );
+        loggedBody = `[Plantilla Meta: ${effectiveTemplate}] ${text}`;
+      } else {
+        await env.DB.prepare(
+          'INSERT INTO outbound_dispatch_log (id, source_system, source_domain, recipient_wa_id, dispatch_mode, status, error_code, idempotency_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+        )
+          .bind(crypto.randomUUID(), systemKey, sourceDomain, waId, 'needs_template', 'needs_template', 'META_WINDOW_CLOSED_NEEDS_TEMPLATE', body.idempotencyKey ?? null)
+          .run()
+          .catch(() => null);
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'META_WINDOW_CLOSED_NEEDS_TEMPLATE',
+            error: `El contacto +${waId} es nuevo o superó la ventana de 24h de Meta y el bot '${systemKey}' aún no tiene una plantilla Meta aprobada configurada. Configúrala en AIPosts > Bots por Dominio o usa WhatsApp Web (wa.me).`,
+            canFallbackToWaMe: true,
+            dailySentCount,
+            dailyLimit,
+            sourceSystem: systemKey,
+          },
+          409
+        );
+      }
+
+      if (!sendResult.ok) {
+        await env.DB.prepare(
+          'INSERT INTO outbound_dispatch_log (id, source_system, source_domain, recipient_wa_id, dispatch_mode, template_name, status, error_code, idempotency_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)'
+        )
+          .bind(
+            crypto.randomUUID(),
+            systemKey,
+            sourceDomain,
+            waId,
+            deliveryMode,
+            effectiveTemplate,
+            'failed',
+            `META_${sendResult.status}`,
+            body.idempotencyKey ?? null
+          )
+          .run()
+          .catch(() => null);
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'META_API_ERROR',
+            error: `Meta rechazó el envío (${sendResult.status}): ${sendResult.body.slice(0, 300)}`,
+            canFallbackToWaMe: true,
+            dailySentCount,
+            dailyLimit,
+          },
+          502
+        );
+      }
+
+      // Éxito: actualizar D1 (marcar origen para cuando responda el comercio) + bitácora + Supabase CRM
+      await env.DB.prepare(
+        "UPDATE conversations SET source_system = ?1, source_domain = ?2, last_message_at = datetime('now') WHERE id = ?3"
+      )
+        .bind(systemKey, sourceDomain, d1Conv.id)
+        .run();
+      await env.DB.prepare(
+        'INSERT INTO messages (id, conversation_id, wa_message_id, direction, msg_type, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+      )
+        .bind(crypto.randomUUID(), d1Conv.id, sendResult.messageId ?? null, 'outbound', deliveryMode, loggedBody.slice(0, 4000))
+        .run()
+        .catch(() => null);
+      await env.DB.prepare(
+        'INSERT INTO outbound_dispatch_log (id, source_system, source_domain, recipient_wa_id, dispatch_mode, template_name, status, idempotency_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+      )
+        .bind(
+          crypto.randomUUID(),
+          systemKey,
+          sourceDomain,
+          waId,
+          deliveryMode,
+          effectiveTemplate,
+          deliveryMode === 'meta_template' ? 'template_sent' : 'sent',
+          body.idempotencyKey ?? null
+        )
+        .run()
+        .catch(() => null);
+
+      const sbState = await syncContactAndConversation(sbCfg, {
+        channel: 'whatsapp',
+        waId,
+        name: body.recipientName?.trim() || null,
+        phone: `+${waId}`,
+        lastPreview: loggedBody,
+        incrementUnread: false,
+        tagToAdd: route?.displayName || systemKey,
+        sourceSystem: systemKey,
+        sourceDomain,
+        sourceConfidence: 'outbound',
+      });
+      if (sbState) {
+        await syncMessageRowToSupabase(sbCfg, {
+          conversationId: sbState.conversationId,
+          senderType: 'bot',
+          text: loggedBody,
+          msgType: 'text',
+          externalMessageId: sendResult.messageId ? `wa:outbound:${sendResult.messageId}` : undefined,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        deliveryMode,
+        conversationId: sbState?.conversationId ?? d1Conv.id,
+        waMessageId: sendResult.messageId ?? null,
+        sourceSystem: systemKey,
+        sourceDomain,
+        dailySentCount: dailySentCount + 1,
+        dailyLimit,
+      });
+    }
+
+    // 5l. Motor Público Multi-Dominio para Web Widget embebible (POST /api/widget/:widgetId/message)
+    const widgetMatch = url.pathname.match(/^\/api\/widget\/([^/]+)\/message$/);
+    if (request.method === 'POST' && widgetMatch) {
+      const sbCfg = getSbConfig(env);
+      const body = (await request.json().catch(() => ({}))) as {
+        sessionId?: string;
+        visitorName?: string;
+        text?: string;
+        hostname?: string;
+        pageUrl?: string;
+        systemHint?: string;
+      };
+      const text = String(body.text ?? '').trim();
+      if (!text) return jsonResponse({ ok: false, error: 'text es requerido' }, 400);
+
+      const originHeader = request.headers.get('Origin') || request.headers.get('Referer') || '';
+      const detectedHost =
+        extractHostname(body.hostname) ||
+        extractHostname(body.pageUrl) ||
+        extractHostname(originHeader) ||
+        'web.dpana.com.ve';
+      const sessionId =
+        String(body.sessionId ?? '').trim() || `web_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+
+      const routes = await listDomainBotRoutes(sbCfg);
+      const resolved = resolveSystemOrigin({
+        routes,
+        explicitSystem: body.systemHint || null,
+        sourceDomain: detectedHost,
+        incomingText: text,
+      });
+      const effectiveRoute = resolved.route ?? routes.find((r) => r.isDefault) ?? routes[0] ?? null;
+      const systemKey = resolved.systemKey === 'unclassified' ? (effectiveRoute?.systemKey ?? 'dpanasoft') : resolved.systemKey;
+      const nowIso = new Date().toISOString();
+
+      const sbState = await syncContactAndConversation(sbCfg, {
+        channel: 'web_widget',
+        waId: sessionId,
+        name: body.visitorName?.trim() || `Visitante ${detectedHost}`,
+        phone: detectedHost,
+        lastPreview: text,
+        lastMessageAtIso: nowIso,
+        lastInboundAtIso: nowIso,
+        incrementUnread: true,
+        tagToAdd: effectiveRoute?.displayName || systemKey,
+        sourceSystem: systemKey,
+        sourceDomain: detectedHost,
+        sourceConfidence: resolved.confidence === 'default' ? 'domain' : resolved.confidence,
+      });
+
+      const conversationId = sbState?.conversationId ?? sessionId;
+      if (sbState) {
+        await syncMessageRowToSupabase(sbCfg, {
+          conversationId: sbState.conversationId,
+          senderType: 'contact',
+          text,
+          msgType: 'text',
+          sentAtIso: nowIso,
+        });
+      }
+
+      const replies: string[] = [];
+      if (!sbState?.botPaused) {
+        const flowRes = await evaluateAndRunAutomationFlows({
+          sbCfg,
+          channel: 'web_widget',
+          conversationId,
+          contactName: body.visitorName?.trim() || 'visitante',
+          incomingText: text,
+          eventKind: 'dm',
+          preferredFlowId: effectiveRoute?.flowId ?? null,
+          domainSystemPrompt: effectiveRoute?.systemPrompt,
+          ragFilterKeywords: effectiveRoute?.ragFilterKeywords,
+          sourceSystem: systemKey,
+          fallbackAiposUrl: env.AIPOS_API_URL,
+          fallbackGeminiKey: env.GEMINI_API_KEY,
+        });
+        if (flowRes.matched && flowRes.replies.length > 0) {
+          replies.push(...flowRes.replies);
+        } else {
+          const aiReply = await generateChannelAiReply({
+            sbCfg,
+            channel: 'web_widget',
+            conversationId,
+            incomingText: text,
+            fallbackAiposUrl: env.AIPOS_API_URL,
+            fallbackGeminiKey: env.GEMINI_API_KEY,
+            domainSystemPrompt: effectiveRoute?.systemPrompt,
+            ragFilterKeywords: effectiveRoute?.ragFilterKeywords,
+            sourceSystem: systemKey,
+            ignoreAutoReplyFlag: true,
+          });
+          if (aiReply) replies.push(aiReply);
+        }
+      }
+
+      if (replies.length === 0) {
+        replies.push(
+          `¡Hola! Soy el asistente de ${effectiveRoute?.displayName ?? 'dPana Soft'}. Recibimos tu mensaje desde ${detectedHost}. Un asesor también puede atenderte por WhatsApp al ${env.SALES_WHATSAPP_HUMAN}.`
+        );
+      }
+
+      if (sbState) {
+        for (const rep of replies) {
+          await syncMessageRowToSupabase(sbCfg, {
+            conversationId: sbState.conversationId,
+            senderType: 'bot',
+            text: rep,
+            msgType: 'text',
+          });
+        }
+        await syncContactAndConversation(sbCfg, {
+          channel: 'web_widget',
+          waId: sessionId,
+          name: body.visitorName?.trim() || `Visitante ${detectedHost}`,
+          phone: detectedHost,
+          lastPreview: replies[replies.length - 1],
+          incrementUnread: false,
+          sourceSystem: systemKey,
+          sourceDomain: detectedHost,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        widgetId: widgetMatch[1],
+        sessionId,
+        conversationId,
+        sourceSystem: systemKey,
+        sourceDomain: detectedHost,
+        botName: effectiveRoute?.displayName ?? 'Kalixto IA',
+        messages: replies.map((r) => ({ text: r })),
+      });
+    }
+
     // 6. Backfill histórico D1 -> Supabase (protegido por ADMIN_REPORT_PIN)
     if (request.method === 'POST' && url.pathname === '/api/crm/backfill-d1') {
       const pin = request.headers.get('x-admin-pin') ?? '';
@@ -1126,16 +1715,41 @@ async function handleSocialMessagingWebhook(
         ? new Date(evt.timestamp).toISOString()
         : new Date().toISOString();
 
-      const sbState = await syncContactAndConversation(sbCfg, {
+      const domainRoutes = await listDomainBotRoutes(sbCfg);
+      const initialSbState = await syncContactAndConversation(sbCfg, {
         channel,
         waId: senderId,
         name: null,
         phone: senderId,
         lastPreview: text,
         lastMessageAtIso: sentAtIso,
+        lastInboundAtIso: sentAtIso,
         incrementUnread: true,
         tagToAdd: channel === 'instagram' ? 'Instagram' : 'Facebook',
       });
+      const resolvedSocial = resolveSystemOrigin({
+        routes: domainRoutes,
+        existingSystem: initialSbState?.sourceSystem,
+        existingDomain: initialSbState?.sourceDomain,
+        systemLocked: Boolean(initialSbState?.systemLocked),
+        incomingText: text,
+      });
+      const sbState =
+        initialSbState && resolvedSocial.systemKey !== 'unclassified' && !initialSbState.systemLocked
+          ? (await syncContactAndConversation(sbCfg, {
+              channel,
+              waId: senderId,
+              name: null,
+              phone: senderId,
+              lastPreview: text,
+              lastMessageAtIso: sentAtIso,
+              lastInboundAtIso: sentAtIso,
+              incrementUnread: false,
+              sourceSystem: resolvedSocial.systemKey,
+              sourceDomain: resolvedSocial.sourceDomain,
+              sourceConfidence: resolvedSocial.confidence,
+            })) ?? initialSbState
+          : initialSbState;
 
       if (sbState) {
         await syncMessageRowToSupabase(sbCfg, {
@@ -1163,6 +1777,11 @@ async function handleSocialMessagingWebhook(
               contactName: senderId,
               incomingText: text,
               eventKind: 'dm',
+              preferredFlowId:
+                resolvedSocial.systemKey !== 'unclassified' ? resolvedSocial.route?.flowId : null,
+              domainSystemPrompt: resolvedSocial.route?.systemPrompt,
+              ragFilterKeywords: resolvedSocial.route?.ragFilterKeywords,
+              sourceSystem: resolvedSocial.systemKey,
               fallbackAiposUrl: env.AIPOS_API_URL,
               fallbackGeminiKey: env.GEMINI_API_KEY,
             });
@@ -1196,6 +1815,9 @@ async function handleSocialMessagingWebhook(
               channel,
               conversationId: sbState.conversationId,
               incomingText: text,
+              domainSystemPrompt: resolvedSocial.route?.systemPrompt,
+              ragFilterKeywords: resolvedSocial.route?.ragFilterKeywords,
+              sourceSystem: resolvedSocial.systemKey,
               fallbackAiposUrl: env.AIPOS_API_URL,
               fallbackGeminiKey: env.GEMINI_API_KEY,
             });
@@ -1246,6 +1868,12 @@ async function handleSocialMessagingWebhook(
           ? `handle:@${username.toLowerCase()}`
           : `ig_comment:${commentId}`;
 
+      const commentDomainRoutes = await listDomainBotRoutes(sbCfg);
+      const commentResolved = resolveSystemOrigin({
+        routes: commentDomainRoutes,
+        incomingText: body,
+      });
+
       const sbState = await syncContactAndConversation(sbCfg, {
         channel: 'instagram',
         waId: consolidatedWaId,
@@ -1253,10 +1881,18 @@ async function handleSocialMessagingWebhook(
         phone: displayName,
         lastPreview: `💬 ${body}`,
         lastMessageAtIso: sentAtIso,
+        lastInboundAtIso: sentAtIso,
         incrementUnread: true,
         tagToAdd: 'Instagram',
         threadKey: mediaId ? `post:${mediaId}` : `post_cmt:${commentId}`,
         threadKind: 'post_comment',
+        ...(commentResolved.systemKey !== 'unclassified'
+          ? {
+              sourceSystem: commentResolved.systemKey,
+              sourceDomain: commentResolved.sourceDomain,
+              sourceConfidence: commentResolved.confidence,
+            }
+          : {}),
       });
 
       if (sbState) {

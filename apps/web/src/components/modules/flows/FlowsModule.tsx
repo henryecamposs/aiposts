@@ -34,6 +34,7 @@ import {
   Link2Off,
   Edit3,
   Bot,
+  Globe,
   MessageSquare,
   Maximize2,
   ArrowDown,
@@ -94,8 +95,9 @@ import { BotNodeCard, NODE_ACCENT_BAR, NODE_BADGE_LABEL } from './BotNodeCard';
 import { BotNodeInspector } from './BotNodeInspector';
 import { BotLiveSimulator } from './BotLiveSimulator';
 import { BotNodePalette } from './BotNodePalette';
+import { DomainBotsPanel } from './DomainBotsPanel';
 
-type BotsSubTab = 'builder' | 'templates' | 'variables';
+type BotsSubTab = 'builder' | 'domains' | 'templates' | 'variables';
 
 // ========================================================================
 // SUB-COMPONENTE INTERNO DEL LIENZO (Con useReactFlow para D&D y fitView)
@@ -933,6 +935,19 @@ const FlowsModuleContent: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setSubTab('domains')}
+            className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
+              subTab === 'domains'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
+            }`}
+          >
+            <Globe className="w-4 h-4" />
+            <span>Bots por Dominio</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSubTab('templates')}
             className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
               subTab === 'templates'
@@ -969,6 +984,9 @@ const FlowsModuleContent: React.FC = () => {
           </Button>
         </div>
       </Card>
+
+      {/* ======================= PESTAÑA: BOTS POR DOMINIO Y ORIGEN WEB ======================= */}
+      {subTab === 'domains' && <DomainBotsPanel flows={flows} />}
 
       {/* ======================= PESTAÑA 2: GALERÍA DE 8 PLANTILLAS 1-CLIC ======================= */}
       {subTab === 'templates' && (

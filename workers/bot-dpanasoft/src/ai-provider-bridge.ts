@@ -152,7 +152,8 @@ function normalizeRagText(input: string): string {
 
 export async function fetchWorkspaceRagContext(
   sbCfg: SupabaseBridgeConfig,
-  queryText: string
+  queryText: string,
+  preferredKeywords?: string[]
 ): Promise<string> {
   if (!sbCfg.supabaseUrl || !sbCfg.supabaseSecretKey) return '';
   const base = sbCfg.supabaseUrl.replace(/\/$/, '');
@@ -178,6 +179,9 @@ export async function fetchWorkspaceRagContext(
     const qTokens = normalizeRagText(queryText)
       .split(/[^a-z0-9]+/)
       .filter((t) => t.length >= 2);
+    const domainTokens = (preferredKeywords ?? [])
+      .map((k) => normalizeRagText(k))
+      .filter((k) => k.length >= 2);
 
     const scored = docs.map((d, idx) => {
       const hay = normalizeRagText(`${d.title ?? ''} ${(d.keywords ?? []).join(' ')} ${d.content ?? ''}`);
@@ -186,6 +190,11 @@ export async function fetchWorkspaceRagContext(
         if ((d.keywords ?? []).some((k) => normalizeRagText(k).includes(tok))) score += 4;
         if (normalizeRagText(d.title ?? '').includes(tok)) score += 3;
         if (hay.includes(tok)) score += 1;
+      }
+      for (const dtok of domainTokens) {
+        if ((d.keywords ?? []).some((k) => normalizeRagText(k).includes(dtok))) score += 6;
+        if (normalizeRagText(d.title ?? '').includes(dtok)) score += 5;
+        if (hay.includes(dtok)) score += 2;
       }
       if (d.category === 'company' || d.category === 'apps') score += 0.5;
       return { doc: d, score, idx };
@@ -243,12 +252,15 @@ export async function fetchWorkspaceCatalogSummary(
 
 export async function generateChannelAiReply(params: {
   sbCfg: SupabaseBridgeConfig;
-  channel: 'whatsapp' | 'instagram' | 'facebook';
+  channel: 'whatsapp' | 'instagram' | 'facebook' | 'web_widget';
   conversationId: string;
   incomingText: string;
   fallbackAiposUrl: string;
   fallbackGeminiKey?: string;
   nodeSystemInstruction?: string;
+  domainSystemPrompt?: string;
+  ragFilterKeywords?: string[];
+  sourceSystem?: string;
   useChannelConfig?: boolean;
   ignoreAutoReplyFlag?: boolean;
   temperatureOverride?: number;
@@ -257,15 +269,17 @@ export async function generateChannelAiReply(params: {
   if (!params.ignoreAutoReplyFlag && !settings.auto_reply_enabled) return null;
 
   const [ragContext, catalogSummary] = await Promise.all([
-    fetchWorkspaceRagContext(params.sbCfg, params.incomingText),
+    fetchWorkspaceRagContext(params.sbCfg, params.incomingText, params.ragFilterKeywords),
     fetchWorkspaceCatalogSummary(params.sbCfg),
   ]);
 
   const channelPrompt = settings.channel_prompts?.[params.channel]?.trim();
   const baseChannelPrompt = channelPrompt || settings.generic_system_prompt || DEFAULT_GENERIC_PROMPT;
+  const domainPrompt = params.domainSystemPrompt?.trim() || '';
   const nodePrompt = params.nodeSystemInstruction?.trim() || '';
-  const basePrompt =
-    params.useChannelConfig === false && nodePrompt
+  const basePrompt = domainPrompt
+    ? `${domainPrompt}${nodePrompt && !nodePrompt.includes('Eres el asesor oficial de {{negocio.nombre}}') ? `\n\nInstrucciones adicionales del flujo:\n${nodePrompt}` : ''}`
+    : params.useChannelConfig === false && nodePrompt
       ? nodePrompt
       : nodePrompt && !nodePrompt.includes('Eres el asesor oficial de {{negocio.nombre}}')
         ? `${baseChannelPrompt}\n\nInstrucciones adicionales del flujo:\n${nodePrompt}`

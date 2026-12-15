@@ -8,6 +8,7 @@ import {
   Bot,
   ExternalLink,
   FileText,
+  Globe,
   Image as ImageIcon,
   Info,
   Link2,
@@ -43,17 +44,20 @@ import {
   ChannelBadge,
   ChannelBrandIcon,
   Input,
+  SystemOriginBadge,
 } from '@/components/ui/Primitives';
 import {
   useAddTagMutation,
   useAgentsQuery,
   useAssignAgentMutation,
   useConversationsQuery,
+  useDomainBotRoutesQuery,
   useMarkConversationReadMutation,
   useMessagesQuery,
   useSendRichMessageMutation,
   useSocialPostsQuery,
   useToggleBotPauseMutation,
+  useUpdateConversationSystemMutation,
   useUploadChatAttachmentMutation,
 } from '@/hooks/queries/useAppQueries';
 import { useResponsiveMode } from '@/hooks/responsive/useResponsive';
@@ -63,6 +67,7 @@ const CHANNEL_FILTERS: Array<{ id: SocialChannelType | 'all'; label: string }> =
   { id: 'instagram', label: 'Instagram' },
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'facebook', label: 'Facebook' },
+  { id: 'web_widget', label: 'Web' },
 ];
 
 const READ_FILTERS: Array<{ id: InboxReadFilter; label: string }> = [
@@ -110,6 +115,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
 
   const [channelFilter, setChannelFilter] = useState<SocialChannelType | 'all'>('all');
   const [readFilter, setReadFilter] = useState<InboxReadFilter>('all');
+  const [systemFilter, setSystemFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -133,20 +139,41 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
 
   const { data: conversations = [] } = useConversationsQuery(channelFilter);
   const { data: socialPosts = [] } = useSocialPostsQuery('all');
+  const { data: domainRoutes = [] } = useDomainBotRoutesQuery();
+  const updateConvSystem = useUpdateConversationSystemMutation();
+
+  const routeMap = useMemo(() => {
+    const map = new Map<string, (typeof domainRoutes)[number]>();
+    for (const r of domainRoutes) map.set(r.systemKey, r);
+    return map;
+  }, [domainRoutes]);
+
+  const systemCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: conversations.length, unclassified: 0 };
+    for (const c of conversations) {
+      const key = c.sourceSystem || 'unclassified';
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  }, [conversations]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return conversations.filter((c) => {
       if (readFilter === 'unread' && c.unreadCount <= 0) return false;
       if (readFilter === 'read' && c.unreadCount > 0) return false;
+      const convSys = c.sourceSystem || 'unclassified';
+      if (systemFilter !== 'all' && convSys !== systemFilter) return false;
       if (!q) return true;
       return (
         c.contact.fullName.toLowerCase().includes(q) ||
         (c.contact.phone ?? '').toLowerCase().includes(q) ||
+        (c.sourceDomain ?? '').toLowerCase().includes(q) ||
+        convSys.toLowerCase().includes(q) ||
         c.lastMessagePreview.toLowerCase().includes(q)
       );
     });
-  }, [conversations, readFilter, search]);
+  }, [conversations, readFilter, systemFilter, search]);
 
   const activeConv: InboxConversation | undefined =
     filtered.find((c) => c.id === selectedId) ?? (!isMobile ? filtered[0] : undefined);
@@ -379,6 +406,52 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
           <span className="text-muted-foreground">Red social</span>
           <ChannelBadge channel={activeConv.channel} />
         </div>
+        <div className="p-2.5 rounded-xl bg-background border border-border space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground inline-flex items-center gap-1.5 font-semibold">
+              <Globe className="w-3.5 h-3.5 text-primary" /> Sistema / Bot Asignado
+            </span>
+            <span className="text-[10px] text-muted-foreground">
+              {activeConv.systemLocked ? 'Fijado manual' : 'Auto-detectado'}
+            </span>
+          </div>
+          <select
+            value={activeConv.sourceSystem || 'unclassified'}
+            onChange={(e) => {
+              const nextSys = e.target.value;
+              updateConvSystem.mutate(
+                {
+                  conversationId: activeConv.id,
+                  sourceSystem: nextSys,
+                  systemLocked: nextSys !== 'unclassified',
+                },
+                {
+                  onSuccess: () =>
+                    toast.success(
+                      nextSys === 'unclassified'
+                        ? 'Clasificación restablecida a detección automática.'
+                        : `Conversación calificada en "${routeMap.get(nextSys)?.displayName ?? nextSys}".`
+                    ),
+                  onError: (err) =>
+                    toast.error(err instanceof Error ? err.message : 'No se pudo reclasificar.'),
+                }
+              );
+            }}
+            className="w-full h-9 rounded-lg bg-card border border-border px-2.5 text-xs font-semibold text-foreground"
+          >
+            <option value="unclassified">Sin clasificar (auto-detectar)</option>
+            {domainRoutes.map((r) => (
+              <option key={r.systemKey} value={r.systemKey}>
+                {r.displayName} ({r.systemKey})
+              </option>
+            ))}
+          </select>
+          {activeConv.sourceDomain && (
+            <div className="text-[10px] text-muted-foreground font-mono truncate">
+              Origen: {activeConv.sourceDomain}
+            </div>
+          )}
+        </div>
         {activeConv.contact.phone && (
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-background border border-border">
             <span className="text-muted-foreground inline-flex items-center gap-1.5">
@@ -500,6 +573,64 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         ))}
       </div>
 
+      {/* Filtro por Etiqueta de Calificación de Sistema / Origen */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-0.5">
+          <span className="inline-flex items-center gap-1">
+            <Globe className="w-3 h-3 text-primary" /> Calificación por Sistema
+          </span>
+          {systemFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSystemFilter('all')}
+              className="text-primary hover:underline cursor-pointer normal-case"
+            >
+              Ver todos
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => setSystemFilter('all')}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+              systemFilter === 'all'
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+            }`}
+          >
+            Todos ({systemCounts.all ?? 0})
+          </button>
+          {domainRoutes.map((r) => (
+            <button
+              key={r.systemKey}
+              type="button"
+              onClick={() => setSystemFilter(r.systemKey)}
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+                systemFilter === r.systemKey
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
+              }`}
+            >
+              {r.displayName.split('/')[0].trim()} ({systemCounts[r.systemKey] ?? 0})
+            </button>
+          ))}
+          {(systemCounts.unclassified ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => setSystemFilter('unclassified')}
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+                systemFilter === 'unclassified'
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
+              }`}
+            >
+              Sin clasificar ({systemCounts.unclassified})
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="flex-1 overflow-y-auto space-y-1.5">
         {filtered.map((conv) => {
           const selected = conv.id === activeConv?.id;
@@ -552,8 +683,8 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                     📌 {conv.sourcePost.caption}
                   </p>
                 )}
-                <div className="flex items-center justify-between mt-1.5">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between mt-1.5 gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <ChannelBadge channel={conv.channel} compact />
                     {isPostThread ? (
                       <Badge tone="lime" className="text-[9px] px-1.5 py-0">
@@ -563,6 +694,13 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                       <Badge tone="lila" className="text-[9px] px-1.5 py-0">
                         DM
                       </Badge>
+                    )}
+                    {conv.sourceSystem && conv.sourceSystem !== 'unclassified' && (
+                      <SystemOriginBadge
+                        label={routeMap.get(conv.sourceSystem)?.displayName.split('/')[0].trim() ?? conv.sourceSystem}
+                        tone={routeMap.get(conv.sourceSystem)?.badgeTone ?? 'lila'}
+                        domain={conv.sourceDomain}
+                      />
                     )}
                   </div>
                   {isUnread && (
@@ -603,7 +741,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold truncate">{activeConv.contact.fullName}</div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <ChannelBadge channel={activeConv.channel} compact />
                 {activeConv.threadKind === 'post_comment' || latestCommentMsg ? (
                   <Badge tone="lime" className="text-[9px] px-1.5 py-0">
@@ -613,6 +751,15 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                   <Badge tone="lila" className="text-[9px] px-1.5 py-0">
                     DM
                   </Badge>
+                )}
+                {activeConv.sourceSystem && activeConv.sourceSystem !== 'unclassified' && (
+                  <SystemOriginBadge
+                    label={
+                      routeMap.get(activeConv.sourceSystem)?.displayName ?? activeConv.sourceSystem
+                    }
+                    tone={routeMap.get(activeConv.sourceSystem)?.badgeTone ?? 'lila'}
+                    domain={activeConv.sourceDomain}
+                  />
                 )}
                 <span className="text-[11px] text-muted-foreground">
                   {activeConv.botPaused ? 'Atendiendo tú' : 'Asistente activo'}

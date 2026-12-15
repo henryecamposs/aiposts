@@ -3,6 +3,7 @@
 
 import { tryHandleAdminCommand } from './admin-reports';
 import { generateChannelAiReply } from './ai-provider-bridge';
+import { listDomainBotRoutes, resolveSystemOrigin } from './domain-router';
 import { evaluateAndRunAutomationFlows, getChannelBotPolicy } from './flow-executor';
 import { generateGroundedReply, type CatalogItemRow, type HistoryMsg } from './gemini';
 import { generateKalixtoAiposReply } from './kalixto';
@@ -66,25 +67,68 @@ export async function processInboundWhatsAppMessage(
     .run();
 
   await db
-    .prepare("UPDATE conversations SET last_message_at = datetime('now') WHERE id = ?1")
+    .prepare("UPDATE conversations SET last_message_at = datetime('now'), last_inbound_at = datetime('now') WHERE id = ?1")
     .bind(conv.id)
     .run();
 
-  // 3b. Espejo en vivo hacia Supabase CRM (Bandeja AIPosts + Realtime)
+  // 3b. Resolver calificación de sistema / origen multi-dominio + Espejo en vivo hacia Supabase CRM
   const sbCfg: SupabaseBridgeConfig = {
     supabaseUrl: env.SUPABASE_URL,
     supabaseSecretKey: env.SUPABASE_SECRET_KEY,
     supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,
     workspaceId: env.DEFAULT_WORKSPACE_ID ?? '11111111-1111-4111-8111-111111111111',
   };
-  const sbState = await syncContactAndConversation(sbCfg, {
+  const nowIso = new Date().toISOString();
+  const domainRoutes = await listDomainBotRoutes(sbCfg);
+
+  const initialSbState = await syncContactAndConversation(sbCfg, {
     waId: msg.fromWaId,
     name: msg.contactName,
     phone: `+${msg.fromWaId}`,
     lastPreview: msg.text || incomingBody,
+    lastMessageAtIso: nowIso,
+    lastInboundAtIso: nowIso,
     incrementUnread: true,
     kalixtoMode: conv.status === 'kalixto_active',
   });
+
+  const resolvedOrigin = resolveSystemOrigin({
+    routes: domainRoutes,
+    existingSystem: initialSbState?.sourceSystem ?? conv.source_system,
+    existingDomain: initialSbState?.sourceDomain ?? conv.source_domain,
+    systemLocked: Boolean(initialSbState?.systemLocked),
+    incomingText: msg.text,
+  });
+
+  // Persistir sistema detectado en D1 y Supabase si cambió o fue detectado por primera vez
+  if (
+    resolvedOrigin.systemKey !== 'unclassified' &&
+    (resolvedOrigin.systemKey !== conv.source_system || resolvedOrigin.sourceDomain !== conv.source_domain)
+  ) {
+    await db
+      .prepare('UPDATE conversations SET source_system = ?1, source_domain = ?2 WHERE id = ?3')
+      .bind(resolvedOrigin.systemKey, resolvedOrigin.sourceDomain ?? null, conv.id)
+      .run()
+      .catch(() => null);
+  }
+
+  const sbState =
+    initialSbState && resolvedOrigin.systemKey !== 'unclassified' && !initialSbState.systemLocked
+      ? (await syncContactAndConversation(sbCfg, {
+          waId: msg.fromWaId,
+          name: msg.contactName,
+          phone: `+${msg.fromWaId}`,
+          lastPreview: msg.text || incomingBody,
+          lastMessageAtIso: nowIso,
+          lastInboundAtIso: nowIso,
+          incrementUnread: false,
+          kalixtoMode: conv.status === 'kalixto_active',
+          sourceSystem: resolvedOrigin.systemKey,
+          sourceDomain: resolvedOrigin.sourceDomain,
+          sourceConfidence: resolvedOrigin.confidence,
+        })) ?? initialSbState
+      : initialSbState;
+
   if (sbState) {
     await syncMessageRowToSupabase(sbCfg, {
       conversationId: sbState.conversationId,
@@ -147,7 +191,14 @@ export async function processInboundWhatsAppMessage(
     }
   };
 
-  if (waPolicy.aipostsEnabled && !msg.interactiveId) {
+  const isSpecializedDomainBot =
+    !isMenuReset &&
+    !msg.interactiveId &&
+    resolvedOrigin.route !== null &&
+    resolvedOrigin.systemKey !== 'unclassified' &&
+    resolvedOrigin.systemKey !== 'dpanasoft';
+
+  if (waPolicy.aipostsEnabled && !msg.interactiveId && !isMenuReset) {
     const flowRes = await evaluateAndRunAutomationFlows({
       sbCfg,
       channel: 'whatsapp',
@@ -155,6 +206,10 @@ export async function processInboundWhatsAppMessage(
       contactName: msg.contactName ?? 'cliente',
       incomingText: msg.text,
       eventKind: 'dm',
+      preferredFlowId: isSpecializedDomainBot ? resolvedOrigin.route?.flowId : null,
+      domainSystemPrompt: resolvedOrigin.route?.systemPrompt,
+      ragFilterKeywords: resolvedOrigin.route?.ragFilterKeywords,
+      sourceSystem: resolvedOrigin.systemKey,
       fallbackAiposUrl: env.AIPOS_API_URL,
       fallbackGeminiKey: env.GEMINI_API_KEY,
     });
@@ -163,6 +218,28 @@ export async function processInboundWhatsAppMessage(
         await sendWhatsAppText(phoneId, token, msg.fromWaId, replyText);
         await logAipostsReply(replyText);
       }
+      return;
+    }
+  }
+
+  // Si la conversación pertenece a un sistema especializado (ej. esmasbarato enviado desde enCatia, aipos, yaestaa, aiposts),
+  // responder con el Bot IA + RAG filtrado de ese sistema automáticamente
+  if (isSpecializedDomainBot && resolvedOrigin.route) {
+    const domainReply = await generateChannelAiReply({
+      sbCfg,
+      channel: 'whatsapp',
+      conversationId: sbState?.conversationId ?? conv.id,
+      incomingText: msg.text,
+      fallbackAiposUrl: env.AIPOS_API_URL,
+      fallbackGeminiKey: env.GEMINI_API_KEY,
+      domainSystemPrompt: resolvedOrigin.route.systemPrompt,
+      ragFilterKeywords: resolvedOrigin.route.ragFilterKeywords,
+      sourceSystem: resolvedOrigin.systemKey,
+      ignoreAutoReplyFlag: true,
+    });
+    if (domainReply) {
+      await sendWhatsAppText(phoneId, token, msg.fromWaId, domainReply);
+      await logAipostsReply(domainReply);
       return;
     }
   }
@@ -177,6 +254,9 @@ export async function processInboundWhatsAppMessage(
         incomingText: msg.text,
         fallbackAiposUrl: env.AIPOS_API_URL,
         fallbackGeminiKey: env.GEMINI_API_KEY,
+        domainSystemPrompt: resolvedOrigin.route?.systemPrompt,
+        ragFilterKeywords: resolvedOrigin.route?.ragFilterKeywords,
+        sourceSystem: resolvedOrigin.systemKey,
       });
       if (aiFallback) {
         await sendWhatsAppText(phoneId, token, msg.fromWaId, aiFallback);
@@ -485,19 +565,42 @@ async function upsertContact(db: D1Database, waId: string, name: string | null):
 async function getOrCreateConversation(
   db: D1Database,
   contactId: string
-): Promise<{ id: string; status: string; last_human_reply_at: string | null }> {
+): Promise<{
+  id: string;
+  status: string;
+  last_human_reply_at: string | null;
+  source_system: string | null;
+  source_domain: string | null;
+  last_inbound_at: string | null;
+}> {
   const existing = await db
-    .prepare('SELECT id, status, last_human_reply_at FROM conversations WHERE contact_id = ?1')
+    .prepare(
+      'SELECT id, status, last_human_reply_at, source_system, source_domain, last_inbound_at FROM conversations WHERE contact_id = ?1'
+    )
     .bind(contactId)
-    .first<{ id: string; status: string; last_human_reply_at: string | null }>();
+    .first<{
+      id: string;
+      status: string;
+      last_human_reply_at: string | null;
+      source_system: string | null;
+      source_domain: string | null;
+      last_inbound_at: string | null;
+    }>();
   if (existing) return existing;
 
   const id = crypto.randomUUID();
   await db
-    .prepare("INSERT INTO conversations (id, contact_id, status) VALUES (?1, ?2, 'bot_active')")
+    .prepare("INSERT INTO conversations (id, contact_id, status, source_system) VALUES (?1, ?2, 'bot_active', 'unclassified')")
     .bind(id, contactId)
     .run();
-  return { id, status: 'bot_active', last_human_reply_at: null };
+  return {
+    id,
+    status: 'bot_active',
+    last_human_reply_at: null,
+    source_system: 'unclassified',
+    source_domain: null,
+    last_inbound_at: null,
+  };
 }
 
 async function setConversationStatus(

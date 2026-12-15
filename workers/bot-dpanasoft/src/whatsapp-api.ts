@@ -76,13 +76,29 @@ export async function markMessageAsRead(
   });
 }
 
+export interface WhatsAppSendResult {
+  ok: boolean;
+  status: number;
+  body: string;
+  messageId?: string;
+}
+
+function parseWaMessageId(rawBody: string): string | undefined {
+  try {
+    const parsed = JSON.parse(rawBody) as { messages?: Array<{ id?: string }> };
+    return parsed.messages?.[0]?.id;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function sendWhatsAppText(
   phoneNumberId: string,
   accessToken: string,
   to: string,
   body: string
-): Promise<void> {
-  await callWhatsAppGraph(phoneNumberId, accessToken, {
+): Promise<WhatsAppSendResult> {
+  const res = await callWhatsAppGraph(phoneNumberId, accessToken, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
     to,
@@ -92,6 +108,48 @@ export async function sendWhatsAppText(
       body: body.slice(0, 4000),
     },
   });
+  return {
+    ...res,
+    messageId: res.ok ? parseWaMessageId(res.body) : undefined,
+  };
+}
+
+export async function sendWhatsAppTemplate(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  templateName: string,
+  languageCode = 'es',
+  bodyParams?: string[]
+): Promise<WhatsAppSendResult> {
+  const components =
+    Array.isArray(bodyParams) && bodyParams.length > 0
+      ? [
+          {
+            type: 'body',
+            parameters: bodyParams.map((p) => ({
+              type: 'text',
+              text: String(p ?? '').slice(0, 1024),
+            })),
+          },
+        ]
+      : undefined;
+
+  const res = await callWhatsAppGraph(phoneNumberId, accessToken, {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    type: 'template',
+    template: {
+      name: templateName.trim(),
+      language: { code: languageCode.trim() || 'es' },
+      ...(components ? { components } : {}),
+    },
+  });
+  return {
+    ...res,
+    messageId: res.ok ? parseWaMessageId(res.body) : undefined,
+  };
 }
 
 export async function sendWhatsAppButtons(

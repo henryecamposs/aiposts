@@ -439,7 +439,7 @@ function formatSingleProductCard(
 
 export async function evaluateAndRunAutomationFlows(params: {
   sbCfg: SupabaseBridgeConfig;
-  channel: 'whatsapp' | 'instagram' | 'facebook';
+  channel: 'whatsapp' | 'instagram' | 'facebook' | 'web_widget';
   conversationId: string;
   contactName: string;
   incomingText: string;
@@ -447,6 +447,10 @@ export async function evaluateAndRunAutomationFlows(params: {
   postId?: string;
   externalPostId?: string;
   postCaption?: string;
+  preferredFlowId?: string | null;
+  domainSystemPrompt?: string;
+  ragFilterKeywords?: string[];
+  sourceSystem?: string;
   fallbackAiposUrl: string;
   fallbackGeminiKey?: string;
 }): Promise<{
@@ -486,8 +490,14 @@ export async function evaluateAndRunAutomationFlows(params: {
     }
   }
 
-  const tryExecuteFlow = async (flow: RawAutomationFlow, allowGeneralOnComment: boolean) => {
-    if (!Array.isArray(flow.channels) || !flow.channels.includes(params.channel)) return null;
+  const tryExecuteFlow = async (
+    flow: RawAutomationFlow,
+    allowGeneralOnComment: boolean,
+    forcePreferredMatch = false
+  ) => {
+    if (!forcePreferredMatch && (!Array.isArray(flow.channels) || !flow.channels.includes(params.channel))) {
+      return null;
+    }
     const nodes = Array.isArray(flow.graph_json?.nodes)
       ? flow.graph_json.nodes
       : Array.isArray(flow.nodes)
@@ -515,24 +525,26 @@ export async function evaluateAndRunAutomationFlows(params: {
           ? flow.trigger_keywords
           : [];
 
-    if (params.eventKind === 'post_comment') {
-      if (!isPostTrigger && !allowGeneralOnComment) return null;
-      if (isPostTrigger) {
-        const postOk = doesPostTriggerMatch(trig, {
-          postId: resolvedPostId,
-          externalPostId: params.externalPostId,
-          postCaption: resolvedCaption,
-          platform: params.channel === 'facebook' ? 'facebook' : 'instagram',
-        });
-        if (!postOk) return null;
-      }
-      if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
-        return null;
-      }
-    } else {
-      if (isPostTrigger) return null;
-      if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
-        return null;
+    if (!forcePreferredMatch) {
+      if (params.eventKind === 'post_comment') {
+        if (!isPostTrigger && !allowGeneralOnComment) return null;
+        if (isPostTrigger) {
+          const postOk = doesPostTriggerMatch(trig, {
+            postId: resolvedPostId,
+            externalPostId: params.externalPostId,
+            postCaption: resolvedCaption,
+            platform: params.channel === 'facebook' ? 'facebook' : 'instagram',
+          });
+          if (!postOk) return null;
+        }
+        if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
+          return null;
+        }
+      } else {
+        if (isPostTrigger) return null;
+        if (!doesTextMatchKeywords(params.incomingText, effectiveKeywords, trig.matchMode ?? 'contains')) {
+          return null;
+        }
       }
     }
 
@@ -583,6 +595,9 @@ export async function evaluateAndRunAutomationFlows(params: {
             fallbackAiposUrl: params.fallbackAiposUrl,
             fallbackGeminiKey: params.fallbackGeminiKey,
             nodeSystemInstruction: interpolatedInstruction,
+            domainSystemPrompt: params.domainSystemPrompt,
+            ragFilterKeywords: params.ragFilterKeywords,
+            sourceSystem: params.sourceSystem,
             useChannelConfig: node.aiConfig?.useChannelAiConfig !== false,
             ignoreAutoReplyFlag: true,
             temperatureOverride: node.aiConfig?.temperature,
@@ -746,6 +761,15 @@ export async function evaluateAndRunAutomationFlows(params: {
     }
     return null;
   };
+
+  // Si hay un bot preferido resuelto por dominio/sistema, ejecutarlo primero sin depender de palabras clave
+  if (params.preferredFlowId && params.eventKind === 'dm') {
+    const preferred = flows.find((f) => f.id === params.preferredFlowId);
+    if (preferred) {
+      const out = await tryExecuteFlow(preferred, false, true);
+      if (out) return out;
+    }
+  }
 
   for (const flow of flows) {
     const out = await tryExecuteFlow(flow, false);

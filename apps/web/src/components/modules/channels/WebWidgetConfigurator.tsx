@@ -69,7 +69,7 @@ export const WebWidgetConfigurator: React.FC = () => {
 
   const watched = watch();
   const widgetId = currentWidget?.id ?? `wgt_${activeWorkspaceId}`;
-  const embedCode = `<script src="https://aiposts.dpana.com.ve/widget.js" data-widget-id="${widgetId}" data-bot-id="${watched.assignedBotId}" data-mode="${watched.mode}" async></script>`;
+  const embedCode = `<script src="https://aiposts.dpana.com.ve/widget.js" data-widget-id="${widgetId}" data-api-url="https://botdpanasoft.dpana.workers.dev" data-mode="${watched.mode}" async></script>`;
 
   const onSave = async (values: WebWidgetFormValues) => {
     await saveWidget.mutateAsync({

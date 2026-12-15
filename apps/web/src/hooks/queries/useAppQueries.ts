@@ -22,6 +22,7 @@ import {
   type UpdateContactCrmPatch,
   type UpdateWorkspaceAiConfigInput,
   type UpdateWorkspaceInput,
+  type UpsertDomainBotRouteInput,
   type WebWidgetConfig,
 } from '@aiposts/core';
 import { getDataProvider } from '@/services/data-client';
@@ -620,5 +621,47 @@ export function useSaveChannelBotPolicyMutation() {
         grantedByUser: input.grantedByUser,
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['channel-bot-policies'] }),
+  });
+}
+
+export function useDomainBotRoutesQuery() {
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const dataSource = useAppStore((s) => s.dataSource);
+  return useQuery({
+    queryKey: ['domain-bot-routes', workspaceId, dataSource],
+    queryFn: () => getDataProvider().listDomainBotRoutes(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
+}
+
+export function useSaveDomainBotRouteMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: (input: UpsertDomainBotRouteInput) =>
+      getDataProvider().saveDomainBotRoute(workspaceId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['domain-bot-routes'] }),
+  });
+}
+
+export function useDeleteDomainBotRouteMutation() {
+  const qc = useQueryClient();
+  const workspaceId = useAppStore((s) => s.activeWorkspaceId);
+  return useMutation({
+    mutationFn: (systemKey: string) => getDataProvider().deleteDomainBotRoute(workspaceId, systemKey),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['domain-bot-routes'] }),
+  });
+}
+
+export function useUpdateConversationSystemMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      conversationId: string;
+      sourceSystem: string;
+      sourceDomain?: string | null;
+      systemLocked?: boolean;
+    }) => getDataProvider().updateConversationSystem(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
   });
 }

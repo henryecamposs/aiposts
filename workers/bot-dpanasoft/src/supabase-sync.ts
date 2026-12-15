@@ -12,6 +12,10 @@ export interface SyncedConversationState {
   contactId: string;
   conversationId: string;
   botPaused: boolean;
+  sourceSystem?: string;
+  sourceDomain?: string | null;
+  systemLocked?: boolean;
+  lastInboundAt?: string | null;
 }
 
 function sbHeaders(secretKey: string, extra?: Record<string, string>): Record<string, string> {
@@ -28,18 +32,23 @@ function sbHeaders(secretKey: string, extra?: Record<string, string>): Record<st
 export async function syncContactAndConversation(
   cfg: SupabaseBridgeConfig,
   params: {
-    channel?: 'whatsapp' | 'instagram' | 'facebook';
+    channel?: 'whatsapp' | 'instagram' | 'facebook' | 'web_widget';
     waId: string;
     name: string | null;
     phone: string;
     lastPreview: string;
     lastMessageAtIso?: string;
+    lastInboundAtIso?: string;
     incrementUnread?: boolean;
     kalixtoMode?: boolean;
     tagToAdd?: string;
     threadKey?: string;
     threadKind?: 'dm' | 'post_comment';
     sourcePostId?: string | null;
+    sourceSystem?: string;
+    sourceDomain?: string | null;
+    sourceConfidence?: 'manual' | 'domain' | 'outbound' | 'keyword' | 'default';
+    systemLocked?: boolean;
   }
 ): Promise<SyncedConversationState | null> {
   if (!cfg.supabaseUrl || !cfg.supabaseSecretKey) return null;
@@ -74,7 +83,14 @@ export async function syncContactAndConversation(
       }
     }
 
-    const defaultTag = ch === 'whatsapp' ? 'WhatsApp' : ch === 'instagram' ? 'Instagram' : 'Facebook';
+    const defaultTag =
+      ch === 'whatsapp'
+        ? 'WhatsApp'
+        : ch === 'instagram'
+          ? 'Instagram'
+          : ch === 'facebook'
+            ? 'Facebook'
+            : 'Web';
     let contactId: string;
     if (Array.isArray(existingContacts) && existingContacts.length > 0) {
       contactId = existingContacts[0].id;
@@ -122,58 +138,113 @@ export async function syncContactAndConversation(
     }
 
     // 2. Buscar o crear conversación (separada por thread_key: 'dm' vs 'post:<external_post_id>')
-    const findConvRes = await fetch(
-      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&thread_key=eq.${encodeURIComponent(threadKey)}&select=id,bot_paused,unread_count`,
+    let findConvRes = await fetch(
+      `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&thread_key=eq.${encodeURIComponent(threadKey)}&select=id,bot_paused,unread_count,source_system,source_domain,system_locked,last_inbound_at`,
       { headers: h }
     );
-    const existingConvs = (await findConvRes.json()) as Array<{
+    let hasSystemCols = findConvRes.ok;
+    if (!findConvRes.ok) {
+      findConvRes = await fetch(
+        `${base}/rest/v1/conversations?workspace_id=eq.${cfg.workspaceId}&contact_id=eq.${contactId}&channel=eq.${ch}&thread_key=eq.${encodeURIComponent(threadKey)}&select=id,bot_paused,unread_count`,
+        { headers: h }
+      );
+    }
+    const existingConvs = (await findConvRes.json().catch(() => [])) as Array<{
       id: string;
       bot_paused: boolean;
       unread_count: number;
+      source_system?: string;
+      source_domain?: string | null;
+      system_locked?: boolean;
+      last_inbound_at?: string | null;
     }>;
 
     if (Array.isArray(existingConvs) && existingConvs.length > 0) {
       const conv = existingConvs[0];
       const nextUnread = params.incrementUnread ? (conv.unread_count ?? 0) + 1 : conv.unread_count ?? 0;
+      const canUpdateSystem = hasSystemCols && (!conv.system_locked || params.systemLocked === true);
+      const patchPayload: Record<string, unknown> = {
+        last_message_preview: params.lastPreview.slice(0, 180),
+        last_message_at: params.lastMessageAtIso ?? new Date().toISOString(),
+        unread_count: nextUnread,
+        thread_kind: threadKind,
+        ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
+        ...(typeof params.kalixtoMode === 'boolean' ? { kalixto_mode: params.kalixtoMode } : {}),
+      };
+      if (hasSystemCols) {
+        if (params.lastInboundAtIso) patchPayload.last_inbound_at = params.lastInboundAtIso;
+        if (canUpdateSystem && params.sourceSystem) {
+          patchPayload.source_system = params.sourceSystem;
+          if (params.sourceDomain !== undefined) patchPayload.source_domain = params.sourceDomain;
+          if (params.sourceConfidence) patchPayload.source_confidence = params.sourceConfidence;
+          if (typeof params.systemLocked === 'boolean') patchPayload.system_locked = params.systemLocked;
+        }
+      }
       await fetch(`${base}/rest/v1/conversations?id=eq.${conv.id}`, {
         method: 'PATCH',
         headers: h,
-        body: JSON.stringify({
-          last_message_preview: params.lastPreview.slice(0, 180),
-          last_message_at: params.lastMessageAtIso ?? new Date().toISOString(),
-          unread_count: nextUnread,
-          thread_kind: threadKind,
-          ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
-          ...(typeof params.kalixtoMode === 'boolean' ? { kalixto_mode: params.kalixtoMode } : {}),
-        }),
+        body: JSON.stringify(patchPayload),
       });
-      return { contactId, conversationId: conv.id, botPaused: Boolean(conv.bot_paused) };
+      return {
+        contactId,
+        conversationId: conv.id,
+        botPaused: Boolean(conv.bot_paused),
+        sourceSystem:
+          canUpdateSystem && params.sourceSystem ? params.sourceSystem : (conv.source_system ?? 'unclassified'),
+        sourceDomain:
+          canUpdateSystem && params.sourceDomain !== undefined
+            ? params.sourceDomain
+            : (conv.source_domain ?? null),
+        systemLocked:
+          typeof params.systemLocked === 'boolean' ? params.systemLocked : Boolean(conv.system_locked),
+        lastInboundAt: params.lastInboundAtIso ?? conv.last_inbound_at ?? null,
+      };
+    }
+
+    const createPayload: Record<string, unknown> = {
+      workspace_id: cfg.workspaceId,
+      contact_id: contactId,
+      channel: ch,
+      thread_key: threadKey,
+      thread_kind: threadKind,
+      ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
+      status: 'open',
+      bot_paused: false,
+      unread_count: params.incrementUnread ? 1 : 0,
+      last_message_preview: params.lastPreview.slice(0, 180),
+      last_message_at: params.lastMessageAtIso ?? new Date().toISOString(),
+      kalixto_mode: Boolean(params.kalixtoMode),
+    };
+    if (hasSystemCols) {
+      if (params.sourceSystem) createPayload.source_system = params.sourceSystem;
+      if (params.sourceDomain) createPayload.source_domain = params.sourceDomain;
+      if (params.sourceConfidence) createPayload.source_confidence = params.sourceConfidence;
+      if (typeof params.systemLocked === 'boolean') createPayload.system_locked = params.systemLocked;
+      if (params.lastInboundAtIso) createPayload.last_inbound_at = params.lastInboundAtIso;
     }
 
     const createConvRes = await fetch(`${base}/rest/v1/conversations`, {
       method: 'POST',
       headers: sbHeaders(cfg.supabaseSecretKey, { Prefer: 'return=representation' }),
-      body: JSON.stringify({
-        workspace_id: cfg.workspaceId,
-        contact_id: contactId,
-        channel: ch,
-        thread_key: threadKey,
-        thread_kind: threadKind,
-        ...(params.sourcePostId ? { source_post_id: params.sourcePostId } : {}),
-        status: 'open',
-        bot_paused: false,
-        unread_count: params.incrementUnread ? 1 : 0,
-        last_message_preview: params.lastPreview.slice(0, 180),
-        last_message_at: params.lastMessageAtIso ?? new Date().toISOString(),
-        kalixto_mode: Boolean(params.kalixtoMode),
-      }),
+      body: JSON.stringify(createPayload),
     });
-    const createdConvArr = (await createConvRes.json()) as Array<{ id: string; bot_paused: boolean }>;
+    const createdConvArr = (await createConvRes.json().catch(() => [])) as Array<{
+      id: string;
+      bot_paused: boolean;
+      source_system?: string;
+      source_domain?: string | null;
+      system_locked?: boolean;
+      last_inbound_at?: string | null;
+    }>;
     if (!Array.isArray(createdConvArr) || !createdConvArr[0]?.id) return null;
     return {
       contactId,
       conversationId: createdConvArr[0].id,
       botPaused: Boolean(createdConvArr[0].bot_paused),
+      sourceSystem: createdConvArr[0].source_system ?? params.sourceSystem ?? 'unclassified',
+      sourceDomain: createdConvArr[0].source_domain ?? params.sourceDomain ?? null,
+      systemLocked: Boolean(createdConvArr[0].system_locked ?? params.systemLocked),
+      lastInboundAt: createdConvArr[0].last_inbound_at ?? params.lastInboundAtIso ?? null,
     };
   } catch (err) {
     console.error(JSON.stringify({ event: 'supabase_sync_contact_error', error: String(err) }));

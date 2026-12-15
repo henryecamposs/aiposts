@@ -2,8 +2,8 @@
 // Primitivas optimizadas del Design System AIPosts (Card, Button, Badge, ChannelBadge, BottomDrawer, ModalDialog)
 
 import React from 'react';
-import { X, Instagram, Facebook, MessageCircle, Clapperboard } from 'lucide-react';
-import type { SocialChannelType } from '@aiposts/core';
+import { X, Instagram, Facebook, MessageCircle, Clapperboard, Globe } from 'lucide-react';
+import type { DomainBadgeTone, SocialChannelType } from '@aiposts/core';
 import { cn } from '@/lib/cn';
 
 /* --- CARD --- */
@@ -124,6 +124,13 @@ const CHANNEL_META: Record<
     bgBadgeClass: 'bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/30',
     Icon: Clapperboard,
   },
+  web_widget: {
+    label: 'Web',
+    short: 'WEB',
+    colorClass: 'text-primary',
+    bgBadgeClass: 'bg-primary/15 text-primary border-primary/30',
+    Icon: Globe,
+  },
 };
 
 export const ChannelBrandIcon: React.FC<{
@@ -155,8 +162,37 @@ export const ChannelBadge: React.FC<{
 };
 
 export function getChannelLabel(channel: SocialChannelType): string {
-  return CHANNEL_META[channel].label;
+  return CHANNEL_META[channel]?.label ?? channel;
 }
+
+const SYSTEM_TONE_CLASSES: Record<DomainBadgeTone | 'muted', string> = {
+  lime: 'bg-accent/15 text-accent-foreground dark:text-accent border-accent/40',
+  lila: 'bg-primary/15 text-primary border-primary/35',
+  amber: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',
+  emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
+  sky: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/35',
+  rose: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35',
+  muted: 'bg-muted text-muted-foreground border-border',
+};
+
+export const SystemOriginBadge: React.FC<{
+  label: string;
+  tone?: DomainBadgeTone | 'muted';
+  domain?: string;
+  className?: string;
+}> = ({ label, tone = 'lila', domain, className }) => (
+  <span
+    title={domain ? `Sistema: ${label} · Origen: ${domain}` : `Sistema: ${label}`}
+    className={cn(
+      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold leading-tight whitespace-nowrap border',
+      SYSTEM_TONE_CLASSES[tone] ?? SYSTEM_TONE_CLASSES.lila,
+      className
+    )}
+  >
+    <Globe className="w-2.5 h-2.5 shrink-0" />
+    <span>{label}</span>
+  </span>
+);
 
 /* --- INPUT / TEXTAREA --- */
 export const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = ({ className, ...props }) => (

@@ -16,6 +16,7 @@ import type {
   ContactCrmCategory,
   DashboardSummary,
   DataSourceMode,
+  DomainBotRoute,
   InboxConversation,
   InboxMessage,
   InboxMessageType,
@@ -32,7 +33,9 @@ import type {
   StoreOrder,
   StoreProduct,
   StudioDraft,
+  SystemOriginConfidence,
   UpdateWorkspaceAiConfigInput,
+  UpsertDomainBotRouteInput,
   WebWidgetConfig,
   Workspace,
   WorkspaceAiConfig,
@@ -214,6 +217,17 @@ export interface IDataProvider {
     executionMode: ChannelBotExecutionMode;
     grantedByUser?: boolean;
   }): Promise<ChannelBotPolicy>;
+
+  // Bots Multi-Dominio y Calificación por Sistema en Mensajería
+  listDomainBotRoutes(workspaceId: string): Promise<DomainBotRoute[]>;
+  saveDomainBotRoute(workspaceId: string, input: UpsertDomainBotRouteInput): Promise<DomainBotRoute>;
+  deleteDomainBotRoute(workspaceId: string, systemKey: string): Promise<void>;
+  updateConversationSystem(input: {
+    conversationId: string;
+    sourceSystem: string;
+    sourceDomain?: string | null;
+    systemLocked?: boolean;
+  }): Promise<{ ok: boolean; sourceSystem: string; systemLocked: boolean }>;
 
   // Studio + Colas
   getStudioDraft(workspaceId: string): Promise<StudioDraft>;
@@ -1213,6 +1227,152 @@ export class MockDataProvider implements IDataProvider {
       updated,
     ];
     return updated;
+  }
+
+  private mockDomainRoutes: Record<string, DomainBotRoute[]> = {};
+
+  async listDomainBotRoutes(workspaceId: string): Promise<DomainBotRoute[]> {
+    if (this.mockDomainRoutes[workspaceId]) return this.mockDomainRoutes[workspaceId];
+    return [
+      {
+        id: 'mock-esmasbarato',
+        workspaceId,
+        systemKey: 'esmasbarato',
+        displayName: 'EsMasBarato / enCatia',
+        description: 'Bot para *.esmasbarato.com, enCatia y qPones.',
+        domainPatterns: ['*.esmasbarato.com', 'esmasbarato.com', 'encatia.esmasbarato.com'],
+        detectionKeywords: ['esmasbarato', 'encatia', 'catia', 'cashea', 'qpones'],
+        systemPrompt: 'Asesor oficial de EsMasBarato.com y enCatia.',
+        ragFilterKeywords: ['esmasbarato', 'catia', 'cashea', 'qpones'],
+        badgeTone: 'lime',
+        metaTemplateName: null,
+        metaTemplateLang: 'es',
+        dailyOutboundLimit: 200,
+        isActive: true,
+        isDefault: false,
+      },
+      {
+        id: 'mock-aipos',
+        workspaceId,
+        systemKey: 'aipos',
+        displayName: 'AIPOS Suite & Express',
+        description: 'Bot para aipossuite.com y aipos.dpana.com.ve.',
+        domainPatterns: ['aipossuite.com', '*.aipossuite.com', 'aipos.dpana.com.ve'],
+        detectionKeywords: ['aipos', 'seniat', 'pos', 'erp', 'fiscal'],
+        systemPrompt: 'Especialista oficial de AIPOS Suite & Express.',
+        ragFilterKeywords: ['aipos', 'seniat', 'pos', 'erp'],
+        badgeTone: 'sky',
+        metaTemplateName: null,
+        metaTemplateLang: 'es',
+        dailyOutboundLimit: 200,
+        isActive: true,
+        isDefault: false,
+      },
+      {
+        id: 'mock-dpanasoft',
+        workspaceId,
+        systemKey: 'dpanasoft',
+        displayName: 'dPana Soft Corporativo',
+        description: 'Bot corporativo para dpana.com.ve.',
+        domainPatterns: ['dpana.com.ve', 'www.dpana.com.ve', 'pay.dpana.com.ve'],
+        detectionKeywords: ['dpana', 'dpanasoft', 'r4', 'kalixto'],
+        systemPrompt: 'Kalixto, asesor corporativo oficial de dPana Soft.',
+        ragFilterKeywords: ['dpana', 'r4', 'kalixto'],
+        badgeTone: 'lila',
+        metaTemplateName: null,
+        metaTemplateLang: 'es',
+        dailyOutboundLimit: 200,
+        isActive: true,
+        isDefault: true,
+      },
+      {
+        id: 'mock-yaestaa',
+        workspaceId,
+        systemKey: 'yaestaa',
+        displayName: 'YaEstaa Sportbars 3D',
+        description: 'Bot B2B para yaestaa.com.',
+        domainPatterns: ['yaestaa.com', '*.yaestaa.com'],
+        detectionKeywords: ['yaestaa', 'sportbar', 'subastas', 'remates'],
+        systemPrompt: 'Asesor B2B oficial de YaEstaa.com.',
+        ragFilterKeywords: ['yaestaa', 'sportbar', 'subastas'],
+        badgeTone: 'amber',
+        metaTemplateName: null,
+        metaTemplateLang: 'es',
+        dailyOutboundLimit: 200,
+        isActive: true,
+        isDefault: false,
+      },
+      {
+        id: 'mock-aiposts',
+        workspaceId,
+        systemKey: 'aiposts',
+        displayName: 'AIPosts CRM & Bots IA',
+        description: 'Bot para aiposts.dpana.com.ve.',
+        domainPatterns: ['aiposts.dpana.com.ve'],
+        detectionKeywords: ['aiposts', 'crm', 'bots', 'redes'],
+        systemPrompt: 'Asesor oficial de AIPosts.',
+        ragFilterKeywords: ['aiposts', 'crm', 'bots'],
+        badgeTone: 'emerald',
+        metaTemplateName: null,
+        metaTemplateLang: 'es',
+        dailyOutboundLimit: 200,
+        isActive: true,
+        isDefault: false,
+      },
+    ];
+  }
+
+  async saveDomainBotRoute(
+    workspaceId: string,
+    input: UpsertDomainBotRouteInput
+  ): Promise<DomainBotRoute> {
+    const list = await this.listDomainBotRoutes(workspaceId);
+    const saved: DomainBotRoute = {
+      id: `mock-${input.systemKey}`,
+      workspaceId,
+      systemKey: input.systemKey,
+      displayName: input.displayName,
+      description: input.description ?? '',
+      domainPatterns: input.domainPatterns,
+      detectionKeywords: input.detectionKeywords,
+      flowId: input.flowId ?? null,
+      systemPrompt: input.systemPrompt,
+      ragFilterKeywords: input.ragFilterKeywords,
+      badgeTone: input.badgeTone ?? 'lila',
+      metaTemplateName: input.metaTemplateName ?? null,
+      metaTemplateLang: input.metaTemplateLang ?? 'es',
+      dailyOutboundLimit: input.dailyOutboundLimit ?? 200,
+      isActive: input.isActive !== false,
+      isDefault: Boolean(input.isDefault),
+      updatedAtIso: new Date().toISOString(),
+    };
+    this.mockDomainRoutes[workspaceId] = [
+      ...list.filter((r) => r.systemKey !== input.systemKey),
+      saved,
+    ];
+    return saved;
+  }
+
+  async deleteDomainBotRoute(workspaceId: string, systemKey: string): Promise<void> {
+    const list = await this.listDomainBotRoutes(workspaceId);
+    this.mockDomainRoutes[workspaceId] = list.filter((r) => r.systemKey !== systemKey);
+  }
+
+  async updateConversationSystem(input: {
+    conversationId: string;
+    sourceSystem: string;
+    sourceDomain?: string | null;
+    systemLocked?: boolean;
+  }): Promise<{ ok: boolean; sourceSystem: string; systemLocked: boolean }> {
+    const conv = this.conversations.find((c) => c.id === input.conversationId);
+    const locked = input.systemLocked ?? input.sourceSystem !== 'unclassified';
+    if (conv) {
+      conv.sourceSystem = input.sourceSystem;
+      if (input.sourceDomain !== undefined) conv.sourceDomain = input.sourceDomain ?? undefined;
+      conv.sourceConfidence = locked ? 'manual' : 'default';
+      conv.systemLocked = locked;
+    }
+    return { ok: true, sourceSystem: input.sourceSystem, systemLocked: locked };
   }
 }
 
@@ -2523,6 +2683,11 @@ export class SupabaseDataProvider implements IDataProvider {
         assignedDepartment: row.assigned_department as InboxConversation['assignedDepartment'],
         handoffReason: row.handoff_reason ? String(row.handoff_reason) : undefined,
         threadKind: row.thread_kind === 'post_comment' ? 'post_comment' : 'dm',
+        sourceSystem: row.source_system ? String(row.source_system) : 'unclassified',
+        sourceDomain: row.source_domain ? String(row.source_domain) : undefined,
+        sourceConfidence: (row.source_confidence as SystemOriginConfidence) ?? 'default',
+        systemLocked: Boolean(row.system_locked),
+        lastInboundAt: row.last_inbound_at ? String(row.last_inbound_at) : undefined,
         sourcePost: spRaw
           ? {
               id: String(spRaw.id ?? ''),
@@ -3455,6 +3620,111 @@ export class SupabaseDataProvider implements IDataProvider {
       throw new Error(json.error ?? `No se pudo guardar la política del canal (${resp.status}).`);
     }
     return json.policy;
+  }
+
+  async listDomainBotRoutes(workspaceId: string): Promise<DomainBotRoute[]> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) return [];
+    const resp = await fetch(
+      `${this.botWorkerUrl}/api/crm/domain-bots?workspace_id=${encodeURIComponent(workspaceId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      routes?: DomainBotRoute[];
+    };
+    if (!resp.ok || !json.ok || !Array.isArray(json.routes)) return [];
+    return json.routes;
+  }
+
+  async saveDomainBotRoute(
+    workspaceId: string,
+    input: UpsertDomainBotRouteInput
+  ): Promise<DomainBotRoute> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+    const resp = await fetch(
+      `${this.botWorkerUrl}/api/crm/domain-bots?workspace_id=${encodeURIComponent(workspaceId)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(input),
+      }
+    );
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      route?: DomainBotRoute;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok || !json.route) {
+      throw new Error(json.error ?? `No se pudo guardar el bot de dominio (${resp.status}).`);
+    }
+    return json.route;
+  }
+
+  async deleteDomainBotRoute(workspaceId: string, systemKey: string): Promise<void> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+    const resp = await fetch(
+      `${this.botWorkerUrl}/api/crm/domain-bots?workspace_id=${encodeURIComponent(workspaceId)}&system_key=${encodeURIComponent(systemKey)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!resp.ok) {
+      const json = (await resp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(json.error ?? `No se pudo eliminar el bot (${resp.status}).`);
+    }
+  }
+
+  async updateConversationSystem(input: {
+    conversationId: string;
+    sourceSystem: string;
+    sourceDomain?: string | null;
+    systemLocked?: boolean;
+  }): Promise<{ ok: boolean; sourceSystem: string; systemLocked: boolean }> {
+    const db = this.requireDb();
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token || !this.botWorkerUrl) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+    const resp = await fetch(`${this.botWorkerUrl}/api/crm/conversation-system`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      sourceSystem?: string;
+      systemLocked?: boolean;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok) {
+      throw new Error(json.error ?? `No se pudo reclasificar el sistema (${resp.status}).`);
+    }
+    return {
+      ok: true,
+      sourceSystem: json.sourceSystem ?? input.sourceSystem,
+      systemLocked: Boolean(json.systemLocked),
+    };
   }
 }
 
