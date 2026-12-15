@@ -94,3 +94,11 @@
 
 
 
+
+## ADR-019 — Motor Multi-Dominio de Bots, Calificación por Sistema en Mensajes y Puente Saliente enCatia (`2026-12-15 00:12:00-04:00`)
+- **Decisión:**
+  1. **Enrutamiento Multi-Dominio (`domain_bot_routes` + `domain-router.ts`):** Catálogo extensible en Supabase (5 bots iniciales: `esmasbarato`, `aipos`, `dpanasoft`, `yaestaa`, `aiposts`) con resolución determinística en 5 niveles (`manual` → `domain` wildcard → `[REF]`/URL → `keyword` → `outbound` heredado) y filtrado de contexto RAG por sistema.
+  2. **Calificación por Sistema en Bandeja (`InboxModule.tsx`):** Columnas dedicadas `source_system`, `source_domain`, `source_confidence`, `system_locked`, `last_inbound_at` en `conversations`, barra de filtro por Sistema combinable con Canal (`web_widget` incluido) y Lectura, badge semántico por conversación y selector manual de reclasificación.
+  3. **Puente Saliente Zero-Trust `enCatia` → `botdpanasoft`:** Proxy server-side en `enCatia/functions/api/bot-send.ts` con secreto compartido (`OUTBOUND_API_KEY` / `BOTDPANASOFT_API_KEY`), verificación de ventana 24h de Meta, plantillas Meta configurables por sistema, tope diario anti-ban en D1 (`outbound_dispatch_log`) y fallback en 1 clic hacia `wa.me`.
+  4. **CI/CD Workers Builds:** `botdpanasoft` conectado directamente a `henryecamposs/aiposts` (`workers/bot-dpanasoft`) para despliegues automáticos desde `main`.
+- **Motivo:** Permitir operar un único Worker y CRM omnicanal que atiende cada web/sistema del ecosistema dPana con su propio bot especializado y habilita envíos salientes controlados desde `enCatia`.
