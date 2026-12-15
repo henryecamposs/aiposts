@@ -15,6 +15,8 @@ import {
   MessageSquare,
   MessageSquareReply,
   Mic,
+  PanelRightClose,
+  PanelRightOpen,
   Paperclip,
   Phone,
   MapPin,
@@ -121,6 +123,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
   const [draftText, setDraftText] = useState('');
   const [newTag, setNewTag] = useState('');
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
 
   // Estados enriquecidos del compositor
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -284,7 +287,7 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
       toast.success(
         replyMode === 'comment' && latestCommentMsg
           ? `Publicado en el post mencionando a ${mentionUser}.`
-          : `Enviado directo por ${activeConv.channel === 'whatsapp' ? 'WhatsApp' : activeConv.channel === 'instagram' ? 'Instagram DM' : 'Messenger'}.`
+          : `Enviado directo por ${activeConv.channel === 'whatsapp' ? 'WhatsApp' : activeConv.channel === 'instagram' ? 'Instagram DM' : activeConv.channel === 'web_widget' ? 'Chat Web' : 'Messenger'}.`
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
@@ -391,14 +394,31 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
 
   const profilePanel = activeConv && (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <div className="w-12 h-12 rounded-2xl bg-secondary text-primary font-bold flex items-center justify-center text-base">
-          {activeConv.contact.avatarInitials}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-secondary text-primary font-bold flex items-center justify-center text-sm shrink-0">
+            {activeConv.contact.avatarInitials}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold font-display truncate" title={activeConv.contact.fullName}>
+              {activeConv.contact.fullName}
+            </div>
+            <div className="text-xs text-muted-foreground truncate">{activeConv.contact.handle}</div>
+          </div>
         </div>
-        <div className="min-w-0">
-          <div className="text-base font-bold font-display truncate">{activeConv.contact.fullName}</div>
-          <div className="text-xs text-muted-foreground truncate">{activeConv.contact.handle}</div>
-        </div>
+        {!isMobile && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={() => setRightPanelCollapsed(true)}
+            title="Contraer panel de cliente"
+            aria-label="Contraer panel de cliente"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </Button>
+        )}
       </div>
 
       <div className="space-y-2 text-xs">
@@ -536,98 +556,66 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
         />
       </div>
 
-      {/* Filtro de Canal en 2 filas sin scroll horizontal */}
-      <div className="grid grid-cols-2 gap-1.5">
-        {CHANNEL_FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setChannelFilter(f.id)}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-              channelFilter === f.id
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-background text-muted-foreground border border-border hover:text-foreground'
-            }`}
-          >
-            {f.id !== 'all' && <ChannelBrandIcon channel={f.id} className="w-3.5 h-3.5" />}
-            <span className="truncate">{f.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Filtro de Leídos / No leídos dentro del canal */}
-      <div className="flex items-center gap-1 bg-background p-1 rounded-xl border border-border">
-        {READ_FILTERS.map((rf) => (
-          <button
-            key={rf.id}
-            type="button"
-            onClick={() => setReadFilter(rf.id)}
-            className={`flex-1 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-              readFilter === rf.id
-                ? 'bg-secondary text-secondary-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {rf.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Filtro por Etiqueta de Calificación de Sistema / Origen */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-0.5">
-          <span className="inline-flex items-center gap-1">
-            <Globe className="w-3 h-3 text-primary" /> Calificación por Sistema
-          </span>
-          {systemFilter !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setSystemFilter('all')}
-              className="text-primary hover:underline cursor-pointer normal-case"
+      {/* Filtros compactos con selects (Canal, Estado de lectura y Sistema/Origen) */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label htmlFor="inbox-channel-select" className="sr-only">
+              Filtrar por canal
+            </label>
+            <select
+              id="inbox-channel-select"
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value as SocialChannelType | 'all')}
+              className="w-full h-9 rounded-xl bg-background border border-border px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
             >
-              Ver todos
-            </button>
-          )}
+              {CHANNEL_FILTERS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.id === 'all' ? 'Canal: Todos' : f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="inbox-read-select" className="sr-only">
+              Filtrar por lectura
+            </label>
+            <select
+              id="inbox-read-select"
+              value={readFilter}
+              onChange={(e) => setReadFilter(e.target.value as InboxReadFilter)}
+              className="w-full h-9 rounded-xl bg-background border border-border px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
+            >
+              {READ_FILTERS.map((rf) => (
+                <option key={rf.id} value={rf.id}>
+                  {rf.id === 'all' ? 'Estado: Todos' : rf.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            onClick={() => setSystemFilter('all')}
-            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
-              systemFilter === 'all'
-                ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-background text-muted-foreground border-border hover:text-foreground'
-            }`}
+
+        <div className="relative">
+          <Globe className="w-3.5 h-3.5 text-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <label htmlFor="inbox-system-select" className="sr-only">
+            Filtrar por sistema de origen
+          </label>
+          <select
+            id="inbox-system-select"
+            value={systemFilter}
+            onChange={(e) => setSystemFilter(e.target.value)}
+            className="w-full h-9 rounded-xl bg-background border border-border pl-8 pr-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-primary transition cursor-pointer"
           >
-            Todos ({systemCounts.all ?? 0})
-          </button>
-          {domainRoutes.map((r) => (
-            <button
-              key={r.systemKey}
-              type="button"
-              onClick={() => setSystemFilter(r.systemKey)}
-              className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
-                systemFilter === r.systemKey
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              {r.displayName.split('/')[0].trim()} ({systemCounts[r.systemKey] ?? 0})
-            </button>
-          ))}
-          {(systemCounts.unclassified ?? 0) > 0 && (
-            <button
-              type="button"
-              onClick={() => setSystemFilter('unclassified')}
-              className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
-                systemFilter === 'unclassified'
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              Sin clasificar ({systemCounts.unclassified})
-            </button>
-          )}
+            <option value="all">Sistema: Todos ({systemCounts.all ?? 0})</option>
+            {domainRoutes.map((r) => (
+              <option key={r.systemKey} value={r.systemKey}>
+                {r.displayName} ({systemCounts[r.systemKey] ?? 0})
+              </option>
+            ))}
+            {(systemCounts.unclassified ?? 0) > 0 && (
+              <option value="unclassified">Sin clasificar ({systemCounts.unclassified})</option>
+            )}
+          </select>
         </div>
       </div>
 
@@ -782,9 +770,25 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                 </>
               )}
             </Button>
-            {isMobile && (
+            {isMobile ? (
               <Button variant="outline" size="icon" className="h-9 w-9" onClick={() => setMobileProfileOpen(true)} aria-label="Ver cliente">
                 <Info className="w-4 h-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="hidden lg:inline-flex h-9 w-9"
+                onClick={() => setRightPanelCollapsed((v) => !v)}
+                title={rightPanelCollapsed ? 'Expandir panel del cliente' : 'Contraer panel del cliente'}
+                aria-label={rightPanelCollapsed ? 'Expandir panel del cliente' : 'Contraer panel del cliente'}
+              >
+                {rightPanelCollapsed ? (
+                  <PanelRightOpen className="w-4 h-4" />
+                ) : (
+                  <PanelRightClose className="w-4 h-4" />
+                )}
               </Button>
             )}
           </div>
@@ -1097,7 +1101,9 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
                     ? 'Responder directo al WhatsApp del cliente...'
                     : activeConv.channel === 'instagram'
                       ? 'Responder directo al DM de Instagram...'
-                      : 'Responder directo al Messenger de Facebook...'
+                      : activeConv.channel === 'web_widget'
+                        ? 'Responder directo al chat Web del visitante...'
+                        : 'Responder directo al Messenger de Facebook...'
             }
             disabled={sendRichMessage.isPending}
           />
@@ -1139,12 +1145,14 @@ export const InboxModule: React.FC<InboxModuleProps> = ({ onOpenPublications }) 
   }
 
   return (
-    <div className="grid grid-cols-12 gap-4 h-[calc(100vh-148px)] min-h-[540px]">
-      <div className="col-span-4 xl:col-span-3 h-full overflow-hidden">{listPanel}</div>
-      <div className="col-span-8 xl:col-span-6 h-full overflow-hidden">{chatPanel}</div>
-      <div className="hidden xl:block xl:col-span-3 h-full overflow-y-auto">
-        <Card className="h-full">{profilePanel}</Card>
-      </div>
+    <div className="flex gap-4 h-[calc(100vh-148px)] min-h-[540px]">
+      <div className="w-[320px] xl:w-[350px] shrink-0 h-full overflow-hidden">{listPanel}</div>
+      <div className="flex-1 min-w-0 h-full overflow-hidden">{chatPanel}</div>
+      {!rightPanelCollapsed && (
+        <div className="hidden lg:block w-[290px] xl:w-[320px] shrink-0 h-full overflow-y-auto">
+          <Card className="h-full">{profilePanel}</Card>
+        </div>
+      )}
     </div>
   );
 };
